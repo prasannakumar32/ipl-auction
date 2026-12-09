@@ -500,6 +500,9 @@ function PlayerProfile({ player }) {
   const batting = profile?.batting;
   const bowling = profile?.bowling;
   const cricinfo = profile?.cricinfo;
+  const hasCricinfoData = Object.values(cricinfo || {}).some(value =>
+    value !== null && value !== undefined && value !== ''
+  );
   return (
     <div className="t20i-panel">
       <div className="t20i-heading">
@@ -537,22 +540,24 @@ function PlayerProfile({ player }) {
               ) : <em>Not available</em>}
             </div>
           </div>
-          <div className="t20i-heading" style={{ marginTop: 12 }}>
-            <span>ESPNcricinfo profile</span>
-            {cricinfo?.profileUrl && <a href={cricinfo.profileUrl} target="_blank" rel="noreferrer">Player card ↗</a>}
-          </div>
-          {cricinfo ? (
-            <div className="cricinfo-grid">
-              <div><small>Name</small><b>{cricinfo.fullName || player.name}</b></div>
-              <div><small>Team</small><b>{cricinfo.team || '—'}</b></div>
-              <div><small>Role</small><b>{cricinfo.role || '—'}</b></div>
-              <div><small>Date of birth</small><b>{cricinfo.dateOfBirth || '—'}</b></div>
-              <div><small>Age</small><b>{cricinfo.age ?? '—'}</b></div>
-              <div><small>Gender</small><b>{cricinfo.gender || '—'}</b></div>
-              {cricinfo.battingStyle && <div><small>Batting style</small><b>{cricinfo.battingStyle}</b></div>}
-              {cricinfo.bowlingStyle && <div><small>Bowling style</small><b>{cricinfo.bowlingStyle}</b></div>}
-            </div>
-          ) : <em>Cricinfo profile data unavailable</em>}
+          {hasCricinfoData && (
+            <>
+              <div className="t20i-heading" style={{ marginTop: 12 }}>
+                <span>ESPNcricinfo profile</span>
+                {cricinfo.profileUrl && <a href={cricinfo.profileUrl} target="_blank" rel="noreferrer">Player card ↗</a>}
+              </div>
+              <div className="cricinfo-grid">
+                <div><small>Name</small><b>{cricinfo.fullName || player.name}</b></div>
+                <div><small>Team</small><b>{cricinfo.team || '—'}</b></div>
+                <div><small>Role</small><b>{cricinfo.role || '—'}</b></div>
+                <div><small>Date of birth</small><b>{cricinfo.dateOfBirth || '—'}</b></div>
+                <div><small>Age</small><b>{cricinfo.age ?? '—'}</b></div>
+                <div><small>Gender</small><b>{cricinfo.gender || '—'}</b></div>
+                {cricinfo.battingStyle && <div><small>Batting style</small><b>{cricinfo.battingStyle}</b></div>}
+                {cricinfo.bowlingStyle && <div><small>Bowling style</small><b>{cricinfo.bowlingStyle}</b></div>}
+              </div>
+            </>
+          )}
         </>
       )}
     </div>

@@ -503,7 +503,7 @@ const wikipediaProfiles = await loadWikipediaProfiles();
 const extraIds = await loadWikidataFallback(wikipediaProfiles);
 const commonsPhotos = await loadWikimediaPhotos(wikipediaProfiles, extraIds);
 const { data: existingProfiles, error: existingProfilesError } = await sb.from('player_profiles')
-  .select('player_id, image_url, image_attribution, bio, wikipedia_url, cricinfo')
+  .select('player_id, image_url, image_attribution, bio, wikipedia_url, batting, bowling, cricinfo')
   .in('player_id', PLAYERS.map(player => player.id));
 if (existingProfilesError) throw existingProfilesError;
 const cachedProfiles = new Map((existingProfiles || []).map(profile => [profile.player_id, profile]));
@@ -521,14 +521,16 @@ const rows = PLAYERS.map(player => {
     image_attribution: photo?.attribution || cached?.image_attribution || null,
     bio: wiki?.bio || cached?.bio || null,
     wikipedia_url: wiki?.wikipediaUrl || cached?.wikipedia_url || null,
-    batting: profileStats.batting,
-    bowling: profileStats.bowling,
+    batting: profileStats.batting ?? cached?.batting ?? null,
+    bowling: profileStats.bowling ?? cached?.bowling ?? null,
     cricinfo: cached?.cricinfo || null,
     stats_source: 'Cricsheet IPL',
     bio_source: 'Wikipedia',
     source_updated_at: new Date().toISOString(),
   };
 });
+
+console.log(`Cricsheet stats found for ${[...statsById.values()].filter(stats => stats.batting.innings > 0).length} batters and ${[...statsById.values()].filter(stats => stats.bowling.innings > 0).length} bowlers.`);
 
 for (let offset = 0; offset < rows.length; offset += 100) {
   const { error } = await sb.from('player_profiles').upsert(rows.slice(offset, offset + 100), { onConflict: 'player_id' });
