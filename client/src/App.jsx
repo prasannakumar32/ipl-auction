@@ -501,6 +501,7 @@ function PlayerProfile({ player }) {
   const bowling = profile?.bowling;
   const cricinfo = profile?.cricinfo;
   const statsSourceLabel = profile?.statsSource === 'Cricsheet IPL' ? 'IPL Stats · Cricsheet'
+    : profile?.statsSource === 'Cricsheet IPL + T20I' ? 'IPL Stats + T20I fallback · Cricsheet'
     : profile?.statsSource === 'Cricsheet T20I' ? 'T20I Stats · Cricsheet'
     : profile?.statsSource === 'ESPNcricinfo T20' ? 'T20 Career Stats · ESPNcricinfo'
     : profile?.statsSource === 'Unavailable' ? 'Stats unavailable'

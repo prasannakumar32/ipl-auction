@@ -301,7 +301,7 @@ async function fetchWikipediaBatch(titles) {
     format: 'json',
     formatversion: '2',
     redirects: '1',
-    maxlag: '5',
+    maxlag: '15',
     prop: 'extracts|pageprops|pageimages',
     exintro: '1',
     explaintext: '1',
@@ -429,7 +429,7 @@ async function loadWikimediaPhotos(wikipediaProfiles, extraIds = new Map()) {
     const params = new URLSearchParams({
       action: 'wbgetentities',
       format: 'json',
-      maxlag: '5',
+      maxlag: '15',
       ids: batch.join('|'),
       props: 'claims',
     });
@@ -461,7 +461,7 @@ async function loadWikimediaPhotos(wikipediaProfiles, extraIds = new Map()) {
       action: 'query',
       format: 'json',
       formatversion: '2',
-      maxlag: '5',
+      maxlag: '15',
       prop: 'imageinfo',
       iiprop: 'url|extmetadata',
       iiurlwidth: '330',
@@ -517,7 +517,12 @@ try {
 console.log(`Matched ${surnameInitialMatches.size} Cricsheet name variants by surname and first initial.`);
 const wikipediaProfiles = await loadWikipediaProfiles();
 const extraIds = await loadWikidataFallback(wikipediaProfiles);
-const commonsPhotos = await loadWikimediaPhotos(wikipediaProfiles, extraIds);
+let commonsPhotos = new Map();
+try {
+  commonsPhotos = await loadWikimediaPhotos(wikipediaProfiles, extraIds);
+} catch (error) {
+  console.warn(`Could not refresh Wikimedia Commons photos; preserving cached photos: ${error.message}`);
+}
 const { data: existingProfiles, error: existingProfilesError } = await sb.from('player_profiles')
   .select('player_id, image_url, image_attribution, bio, wikipedia_url, batting, bowling, stats_source, cricinfo')
   .in('player_id', PLAYERS.map(player => player.id));
@@ -534,25 +539,23 @@ const rows = PLAYERS.map(player => {
   let profileStats = { batting: null, bowling: null };
   let statsSource = 'Unavailable';
 
-  if (hasProfileStats(iplStats)) {
-    profileStats = {
-      batting: iplStats.batting ?? (cached?.stats_source === 'Cricsheet IPL' ? cached.batting : null),
-      bowling: iplStats.bowling ?? (cached?.stats_source === 'Cricsheet IPL' ? cached.bowling : null),
-    };
-    statsSource = 'Cricsheet IPL';
-  } else if (cached?.stats_source === 'Cricsheet IPL' && cachedHasStats) {
-    profileStats = { batting: cached.batting, bowling: cached.bowling };
-    statsSource = 'Cricsheet IPL';
-  } else if (hasProfileStats(t20iStats)) {
-    profileStats = {
-      batting: t20iStats.batting ?? (cached?.stats_source === 'Cricsheet T20I' ? cached.batting : null),
-      bowling: t20iStats.bowling ?? (cached?.stats_source === 'Cricsheet T20I' ? cached.bowling : null),
-    };
-    statsSource = 'Cricsheet T20I';
-  } else if (cached?.stats_source === 'Cricsheet T20I' && cachedHasStats) {
-    profileStats = { batting: cached.batting, bowling: cached.bowling };
-    statsSource = 'Cricsheet T20I';
-  } else if (cachedHasStats) {
+  const cachedIplStats = cached?.stats_source === 'Cricsheet IPL'
+    || cached?.stats_source === 'Cricsheet IPL + T20I';
+  const cachedT20iStats = cached?.stats_source === 'Cricsheet T20I'
+    || cached?.stats_source === 'Cricsheet IPL + T20I';
+  profileStats.batting = iplStats.batting
+    ?? t20iStats.batting
+    ?? (cachedIplStats || cachedT20iStats ? cached.batting : null);
+  profileStats.bowling = iplStats.bowling
+    ?? t20iStats.bowling
+    ?? (cachedIplStats || cachedT20iStats ? cached.bowling : null);
+
+  const hasIplStats = Boolean((profileStats.batting && iplStats.batting) || (profileStats.bowling && iplStats.bowling));
+  const hasT20iStats = Boolean((profileStats.batting && t20iStats.batting) || (profileStats.bowling && t20iStats.bowling));
+  if (hasIplStats && hasT20iStats) statsSource = 'Cricsheet IPL + T20I';
+  else if (hasIplStats) statsSource = 'Cricsheet IPL';
+  else if (hasT20iStats) statsSource = 'Cricsheet T20I';
+  else if (cachedHasStats) {
     profileStats = { batting: cached.batting, bowling: cached.bowling };
     statsSource = cached.stats_source || 'Cached stats';
   }
