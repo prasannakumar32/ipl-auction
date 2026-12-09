@@ -18,6 +18,27 @@ const WIKIPEDIA_HEADERS = {
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const normalizeName = name => name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const playerByName = new Map(PLAYERS.map(player => [normalizeName(player.name), player.id]));
+const playerBySurnameInitial = new Map();
+const ambiguousSurnameInitials = new Set();
+const surnameInitialMatches = new Set();
+
+function surnameInitialKey(name) {
+  const parts = String(name).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-z0-9]+/g) || [];
+  if (parts.length < 2) return null;
+  return `${parts[0][0]}${parts[parts.length - 1]}`;
+}
+
+for (const player of PLAYERS) {
+  const key = surnameInitialKey(player.name);
+  if (!key || ambiguousSurnameInitials.has(key)) continue;
+  if (playerBySurnameInitial.has(key)) {
+    playerBySurnameInitial.delete(key);
+    ambiguousSurnameInitials.add(key);
+  } else {
+    playerBySurnameInitial.set(key, player.id);
+  }
+}
+
 const WIKIPEDIA_COUNTRY_SUFFIX = {
   Australia: 'Australian',
   'New Zealand': 'New Zealand',
@@ -79,7 +100,14 @@ const nonBowlerDismissals = new Set(['run out', 'retired hurt', 'retired out', '
 
 function playerId(name) {
   if (typeof name !== 'string') return undefined;
-  return playerByName.get(normalizeName(name));
+  const exactId = playerByName.get(normalizeName(name));
+  if (exactId !== undefined) return exactId;
+
+  const key = surnameInitialKey(name);
+  if (!key || ambiguousSurnameInitials.has(key)) return undefined;
+  const matchedId = playerBySurnameInitial.get(key);
+  if (matchedId !== undefined) surnameInitialMatches.add(name);
+  return matchedId;
 }
 
 function collectMatch(match, filename) {
@@ -190,6 +218,7 @@ async function loadCricsheetStats() {
   }
   if (!matchCount) throw new Error('Cricsheet archive did not contain JSON match files');
   console.log(`Processed ${matchCount} Cricsheet IPL matches`);
+  console.log(`Matched ${surnameInitialMatches.size} Cricsheet name variants by surname and first initial.`);
 }
 
 function getWikipediaCandidates() {
@@ -264,9 +293,10 @@ async function fetchWikipediaBatch(titles) {
     formatversion: '2',
     redirects: '1',
     maxlag: '5',
-    prop: 'extracts|pageprops',
+    prop: 'extracts|pageprops|pageimages',
     exintro: '1',
     explaintext: '1',
+    piprop: 'name',
     titles: titles.join('|'),
   });
   return fetchMediaWikiApi(WIKIPEDIA_API, params, 'Wikipedia');
@@ -298,6 +328,7 @@ async function loadWikipediaProfiles() {
 
       const profile = {
         wikidataId: page.pageprops?.wikibase_item || null,
+        wikipediaImage: page.pageimage || null,
         bio,
         wikipediaUrl: `https://en.wikipedia.org/wiki/${encodeURIComponent(page.title.replace(/ /g, '_'))}`,
       };
@@ -355,10 +386,17 @@ async function loadWikidataFallback(wikipediaProfiles) {
       language: 'en',
       type: 'item',
       limit: '5',
-      maxlag: '5',
+      maxlag: '15',
       search: player.name,
     });
-    const result = await fetchMediaWikiApi(WIKIDATA_API, params, 'Wikidata');
+    let result;
+    try {
+      result = await fetchMediaWikiApi(WIKIDATA_API, params, 'Wikidata');
+    } catch (error) {
+      console.warn(`Wikidata search skipped for ${player.name}: ${error.message}`);
+      await sleep(250);
+      continue;
+    }
     const hit = (result.search || []).find(item =>
       /cricket/i.test(item.description || '') &&
       normalizeName(item.label || '') === normalizeName(player.name)
@@ -395,15 +433,17 @@ async function loadWikimediaPhotos(wikipediaProfiles, extraIds = new Map()) {
   }
 
   const filesByPlayerId = new Map();
+  const wikipediaImagesByPlayerId = new Map();
   for (const [playerId, profile] of wikipediaProfiles) {
     const filename = filesByWikidataId.get(profile.wikidataId);
     if (filename) filesByPlayerId.set(playerId, filename);
+    if (profile.wikipediaImage) wikipediaImagesByPlayerId.set(playerId, profile.wikipediaImage);
   }
   for (const [playerId, wikidataId] of extraIds) {
     const filename = filesByWikidataId.get(wikidataId);
     if (filename && !filesByPlayerId.has(playerId)) filesByPlayerId.set(playerId, filename);
   }
-  const filenames = [...new Set(filesByPlayerId.values())];
+  const filenames = [...new Set([...filesByPlayerId.values(), ...wikipediaImagesByPlayerId.values()])];
   const photosByFile = new Map();
 
   for (let offset = 0; offset < filenames.length; offset += 50) {
@@ -446,6 +486,11 @@ async function loadWikimediaPhotos(wikipediaProfiles, extraIds = new Map()) {
 
   const photos = new Map();
   for (const [playerId, filename] of filesByPlayerId) {
+    const photo = photosByFile.get(commonsFileKey(filename));
+    if (photo) photos.set(playerId, photo);
+  }
+  for (const [playerId, filename] of wikipediaImagesByPlayerId) {
+    if (photos.has(playerId)) continue;
     const photo = photosByFile.get(commonsFileKey(filename));
     if (photo) photos.set(playerId, photo);
   }
