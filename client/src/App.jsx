@@ -12,6 +12,7 @@ const clientId = (() => {
 
 export const fmt = l => (l >= 100 ? `₹${+(l / 100).toFixed(2)} Cr` : `₹${l} L`);
 const incr = l => (l < 100 ? 5 : l < 200 ? 10 : l < 500 ? 20 : 25);
+const MIN_PRICE = 30;
 const emit = (e, d) => new Promise(r => socket.emit(e, d, r));
 
 export default function App() {
@@ -172,12 +173,16 @@ function Auction({ room, myMember, teamsMeta, offset }) {
   const next = c ? (c.bidder ? c.bid + incr(c.bid) : c.player.base) : 0;
   const holder = c?.bidder && teamsMeta[c.bidder];
 
-  const why = !myTeam ? 'Spectating – pick a team in the lobby next time'
+  const biddingOpensAt = c && Date.now() + offset < c.openAt;
+  const why = room.status === 'paused' ? 'Auction paused'
+    : !myTeam ? 'Spectating – pick a team in the lobby next time'
     : c?.bidder === myMember.teamId ? 'You are the highest bidder'
+    : secs === 0 ? 'Automatic hammer…'
+    : biddingOpensAt ? 'Bidding opens shortly…'
     : myTeam.slots <= 0 ? 'Your squad is full'
     : c?.player.overseas && myTeam.osLeft <= 0 ? 'No overseas slots left'
-    : myTeam.purse < next ? 'Not enough purse' : '';
-  const canBid = room.phase === 'lot' && room.status === 'live' && !why;
+    : myTeam.purse - next < (myTeam.slots - 1) * MIN_PRICE ? 'Not enough purse to fill remaining squad slots' : '';
+  const canBid = room.phase === 'lot' && room.status === 'live' && secs > 0 && !biddingOpensAt && !why;
   const bid = async () => { const r = await emit('bid'); setMsg(r?.error || ''); };
   const host = async e => { await emit(e); };
 
@@ -202,7 +207,7 @@ function Auction({ room, myMember, teamsMeta, offset }) {
             {isHost && (
               <div className="row">
                 {room.status === 'live' ? <button className="btn ghost sm" onClick={() => host('auction:pause')}>Pause</button> : <button className="btn gold sm" onClick={() => host('auction:resume')}>Resume</button>}
-                <button className="btn ghost sm" disabled={room.phase !== 'lot'} onClick={() => host('auction:skip')}>Hammer now</button>
+                <button className="btn ghost sm" disabled={room.phase !== 'lot'} onClick={() => host('auction:skip')}>Force hammer</button>
               </div>
             )}
           </div>
@@ -224,7 +229,7 @@ function Auction({ room, myMember, teamsMeta, offset }) {
                   <div className="price">{fmt(c.bidder ? c.bid : c.player.base)}</div>
                   {holder && <span className="holder" style={{ '--c': holder.color }}>{c.bidder}{room.teams[c.bidder].owner ? '' : ' 🤖'}</span>}
                 </div>
-                <div className={`timer ${secs <= 5 ? 'low' : ''}`}>{secs}s</div>
+                <div className={`timer ${secs <= 5 ? 'low' : ''}`}>{secs === 0 ? '🔨' : `${secs}s`}</div>
               </div>
               <button className="btn gold bigbid" disabled={!canBid} onClick={bid}>{canBid ? `BID ${fmt(next)}  (Space)` : why || 'Waiting…'}</button>
               {msg && <div className="err">{msg}</div>}

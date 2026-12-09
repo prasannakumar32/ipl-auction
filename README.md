@@ -10,7 +10,7 @@ Real IPL 2027 retentions, purses and auction slots (Nov 2026), and the 282-playe
 4. Bots bid using a hidden valuation per player, their purse, squad slots and overseas limits.
 5. Unsold players come back once in an accelerated round. Results screen at the end.
 
-Rules enforced: purse, remaining auction slots, overseas slots, IPL bid increments (+5L / +10L / +20L / +25L), 20s lot timer that resets to 10s on every bid.
+Rules enforced: purse (including a minimum-price reserve for every remaining squad slot), remaining auction slots, overseas slots, IPL bid increments (+5L / +10L / +20L / +25L). Each lot starts with a 20s timer; every valid bid resets it to 10s, and the server automatically hammers the lot when the timer expires. The host can still force the hammer early.
 
 ## Setup
 ### 1. Supabase

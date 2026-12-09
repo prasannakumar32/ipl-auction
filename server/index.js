@@ -52,8 +52,13 @@ function worth(room, p) { // what the "market" thinks the player is worth, in la
   if (b >= 40) return 40 + r * 110;
   return r > 0.96 ? 150 + (r - 0.96) * 7500 : 30 + r * 60; // rare uncapped breakout
 }
-const strictOk = (t, p, amt) => t.slots > 0 && (!p.overseas || t.osLeft > 0) && t.purse - amt >= (t.slots - 1) * MIN_PRICE;
-const looseOk = (t, p, amt) => t.slots > 0 && (!p.overseas || t.osLeft > 0) && t.purse >= amt;
+const bidError = (t, p, amt) => {
+  if (t.slots <= 0) return 'Squad full';
+  if (p.overseas && t.osLeft <= 0) return 'No overseas slots left';
+  if (t.purse - amt < (t.slots - 1) * MIN_PRICE) return 'Not enough purse to fill remaining squad slots';
+  return null;
+};
+const strictOk = (t, p, amt) => !bidError(t, p, amt);
 const botMax = (room, t, p) => Math.min(worth(room, p) * (0.55 + rnd(room.seed + p.id + t.id) * 0.8), t.purse - (t.slots - 1) * MIN_PRICE);
 
 function botBids(room, now) {
@@ -65,13 +70,16 @@ function botBids(room, now) {
 }
 
 // ---------- auction engine ----------
-function placeBid(room, teamId, human = false) {
+function placeBid(room, teamId) {
   const c = room.current, t = room.teams[teamId], now = Date.now();
-  if (room.status !== 'live' || room.phase !== 'lot' || !t || c.bidder === teamId) return 'Cannot bid now';
+  if (room.status !== 'live' || room.phase !== 'lot' || !c || !t || c.bidder === teamId) return 'Cannot bid now';
+  if (now >= c.endsAt) return 'Bidding has closed';
+  if (now < c.openAt) return 'Bidding opens shortly';
   const amt = nextAmount(c);
-  if (!(human ? looseOk : strictOk)(t, c.player, amt)) return t.slots <= 0 ? 'Squad full' : (c.player.overseas && t.osLeft <= 0) ? 'No overseas slots left' : 'Not enough purse';
+  const error = bidError(t, c.player, amt);
+  if (error) return error;
   c.bid = amt; c.bidder = teamId;
-  c.endsAt = Math.max(c.endsAt, now + BID_RESET_SECS * 1000);
+  c.endsAt = now + BID_RESET_SECS * 1000;
   c.openAt = now + 1200;
   emitState(room);
   return null;
@@ -119,7 +127,10 @@ setInterval(() => {
   for (const room of rooms.values()) {
     if (room.status !== 'live') continue;
     if (room.phase === 'break') { if (now >= room.breakUntil) nextLot(room); }
-    else if (room.phase === 'lot') { botBids(room, now); if (now >= room.current.endsAt) closeLot(room); }
+    else if (room.phase === 'lot') {
+      if (now >= room.current.endsAt) closeLot(room);
+      else botBids(room, now);
+    }
   }
 }, 500);
 
@@ -227,7 +238,7 @@ io.on('connection', socket => {
 
   socket.on('bid', (_, cb) => {
     const { room, m } = ctx(); if (!m?.teamId) return cb?.({ error: 'Pick a team first' });
-    cb?.({ error: placeBid(room, m.teamId, true) });
+    cb?.({ error: placeBid(room, m.teamId) });
   });
 });
 
