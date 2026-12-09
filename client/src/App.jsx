@@ -394,19 +394,20 @@ function useCountdown(endsAt, offset) {
 const playerPortraitCache = new Map();
 
 function PlayerPortrait({ player }) {
-  const [photo, setPhoto] = useState(() => playerPortraitCache.get(player.id) || '');
+  const [portrait, setPortrait] = useState(() => playerPortraitCache.get(player.id) || null);
   const [loaded, setLoaded] = useState(false);
   const initials = player.name.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase();
+  const photo = portrait?.image || '';
 
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
     setLoaded(false);
-    setPhoto(playerPortraitCache.get(player.id) || '');
+    setPortrait(playerPortraitCache.get(player.id) || null);
 
     const cached = playerPortraitCache.get(player.id);
     if (cached) {
-      setPhoto(cached);
+      setPortrait(cached);
       return () => { cancelled = true; controller.abort(); };
     }
 
@@ -418,8 +419,9 @@ function PlayerPortrait({ player }) {
         if (typeof image === 'string' &&
             /^https?:\/\//i.test(image) &&
             !/default-player-logo/i.test(image)) {
-          playerPortraitCache.set(player.id, image);
-          setPhoto(image);
+          const value = { image, attribution: data.imageAttribution || null };
+          playerPortraitCache.set(player.id, value);
+          setPortrait(value);
         }
       })
       .catch(() => {});
@@ -427,14 +429,26 @@ function PlayerPortrait({ player }) {
   }, [player.id]);
 
   return (
-    <div className={`player-portrait ${loaded ? 'loaded' : ''}`}>
-      {photo ? (
-        <img src={photo} alt={player.name} onLoad={() => setLoaded(true)} onError={() => {
-          playerPortraitCache.delete(player.id);
-          setPhoto('');
-        }} />
-      ) : (
-        <span aria-label={player.name}>{initials}</span>
+    <div className="player-portrait-wrap">
+      <div className={`player-portrait ${loaded ? 'loaded' : ''}`}>
+        {photo ? (
+          <img src={photo} alt={player.name} onLoad={() => setLoaded(true)} onError={() => {
+            playerPortraitCache.delete(player.id);
+            setPortrait(null);
+          }} />
+        ) : (
+          <span aria-label={player.name}>{initials}</span>
+        )}
+      </div>
+      {photo && portrait?.attribution && (
+        <div className="photo-credit">
+          <a href={portrait.attribution.sourceUrl} target="_blank" rel="noreferrer">
+            Photo: {portrait.attribution.photographer}
+          </a>
+          {portrait.attribution.license && (
+            <> · <a href={portrait.attribution.licenseUrl || portrait.attribution.sourceUrl} target="_blank" rel="noreferrer">{portrait.attribution.license}</a></>
+          )}
+        </div>
       )}
     </div>
   );

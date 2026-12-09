@@ -1002,6 +1002,13 @@ input:focus {
   min-width: 0;
 }
 
+.player-portrait-wrap {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 4px;
+}
+
 .player-portrait {
   display: grid;
   width: 150px;
@@ -1015,6 +1022,20 @@ input:focus {
     radial-gradient(circle at 65% 20%, rgb(244 191 79 / 18%), transparent 34%),
     linear-gradient(145deg, #1d2e49, #101827);
   box-shadow: 0 16px 30px rgb(0 0 0 / 22%);
+}
+
+.photo-credit {
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.photo-credit a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .player-portrait img {

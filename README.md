@@ -87,12 +87,12 @@ The microphone is opt-in and only requests permission after a player presses **E
 
 ## Optional: Supabase persistence
 
-1. Create a Supabase project and run [`supabase/schema.sql`](./supabase/schema.sql) in its SQL Editor. For an existing project, run it again to add the profile table or its `cricinfo` column.
+1. Create a Supabase project and run [`supabase/schema.sql`](./supabase/schema.sql) in its SQL Editor. For an existing project, run it again to add the profile table or missing `cricinfo` and `image_attribution` columns.
 2. Copy `server/.env.example` to `server/.env` and set `SUPABASE_URL` and `SUPABASE_SERVICE_KEY`. Keep the service key on the server; never expose it to the client.
 3. From `server`, run `npm run seed` to upload the team and player data.
-4. Run `npm run prefetch:profiles` once to download Cricsheet IPL match data, calculate IPL batting/bowling statistics, fetch Wikipedia profile photos/biographies and ESPNcricinfo profile details, and cache them in `player_profiles`.
+4. Run `npm run prefetch:profiles` once to download Cricsheet IPL match data, calculate IPL batting/bowling statistics, fetch Wikipedia biographies, resolve free Wikimedia Commons photos through Wikidata, fetch ESPNcricinfo profile details, and cache the data in `player_profiles`.
 
-The server reads profiles from Supabase through `/api/players/:id/profile`; requests do not scrape or recalculate external data. Re-run the prefetch command only when you want to refresh the cached profile data, then restart the server to clear its in-memory profile cache. The profile table stores Wikipedia image URLs and article links, while the actual images remain hosted by Wikimedia.
+The server reads profiles from Supabase through `/api/players/:id/profile`; requests do not scrape or recalculate external data. Photo credits and license links appear below each Commons portrait. Players without an available Commons photo use initials. Re-run the prefetch command only when you want to refresh the cached profile data, then restart the server to clear its in-memory profile cache.
 
 ## Project structure
 

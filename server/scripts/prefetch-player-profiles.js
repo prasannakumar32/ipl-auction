@@ -10,6 +10,8 @@ if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_KEY) {
 const sb = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
 const CRICSHEET_URL = 'https://cricsheet.org/downloads/ipl_male_json.zip';
 const WIKIPEDIA_API = 'https://en.wikipedia.org/w/api.php';
+const WIKIDATA_API = 'https://www.wikidata.org/w/api.php';
+const COMMONS_API = 'https://commons.wikimedia.org/w/api.php';
 const ESPN_SEARCH_API = 'https://site.web.api.espn.com/apis/search/v2';
 const ESPN_ATHLETE_API = 'https://site.web.api.espn.com/apis/common/v3/sports/cricket/icc.cricket/athletes';
 const WIKIPEDIA_HEADERS = {
@@ -211,22 +213,8 @@ function getWikipediaCandidates() {
   return [...candidatesByTitle.values()];
 }
 
-async function fetchWikipediaBatch(titles) {
-  const params = new URLSearchParams({
-    action: 'query',
-    format: 'json',
-    formatversion: '2',
-    redirects: '1',
-    maxlag: '5',
-    prop: 'extracts|pageimages|pageprops',
-    exintro: '1',
-    explaintext: '1',
-    piprop: 'thumbnail|original',
-    pithumbsize: '330',
-    titles: titles.join('|'),
-  });
-  const url = `${WIKIPEDIA_API}?${params}`;
-
+async function fetchMediaWikiApi(apiUrl, params, source) {
+  const url = `${apiUrl}?${params}`;
   for (let attempt = 0; attempt < 5; attempt++) {
     let response;
     try {
@@ -244,19 +232,19 @@ async function fetchWikipediaBatch(titles) {
       const result = await response.json();
       if (!result.error) return result;
       if (!['maxlag', 'ratelimited'].includes(result.error.code)) {
-        throw new Error(`Wikipedia API error: ${result.error.info || result.error.code}`);
+        throw new Error(`${source} API error: ${result.error.info || result.error.code}`);
       }
-      if (attempt === 4) throw new Error(`Wikipedia API error after retries: ${result.error.info || result.error.code}`);
+      if (attempt === 4) throw new Error(`${source} API error after retries: ${result.error.info || result.error.code}`);
       const lag = Number(result.error.lag);
       const delay = Number.isFinite(lag) && lag > 0 ? Math.ceil(lag * 1000) : 1000 * (2 ** attempt);
-      console.warn(`Wikipedia delayed the import; retrying in ${Math.ceil(delay / 1000)}s`);
+      console.warn(`${source} delayed the import; retrying in ${Math.ceil(delay / 1000)}s`);
       await sleep(delay);
       continue;
     }
     if (response.status !== 429 && response.status < 500) {
-      throw new Error(`Wikipedia returned HTTP ${response.status}`);
+      throw new Error(`${source} returned HTTP ${response.status}`);
     }
-    if (attempt === 4) throw new Error(`Wikipedia returned HTTP ${response.status} after retries`);
+    if (attempt === 4) throw new Error(`${source} returned HTTP ${response.status} after retries`);
 
     const retryAfter = response.headers.get('retry-after');
     const retrySeconds = Number(retryAfter);
@@ -266,10 +254,25 @@ async function fetchWikipediaBatch(titles) {
       : Number.isFinite(retryDate)
         ? Math.max(1000, retryDate - Date.now())
         : 1000 * (2 ** attempt);
-    console.warn(`Wikipedia throttled the import; retrying in ${Math.ceil(delay / 1000)}s`);
+    console.warn(`${source} throttled the import; retrying in ${Math.ceil(delay / 1000)}s`);
     await sleep(delay);
   }
-  throw new Error('Wikipedia request retry limit exceeded');
+  throw new Error(`${source} request retry limit exceeded`);
+}
+
+async function fetchWikipediaBatch(titles) {
+  const params = new URLSearchParams({
+    action: 'query',
+    format: 'json',
+    formatversion: '2',
+    redirects: '1',
+    maxlag: '5',
+    prop: 'extracts|pageprops',
+    exintro: '1',
+    explaintext: '1',
+    titles: titles.join('|'),
+  });
+  return fetchMediaWikiApi(WIKIPEDIA_API, params, 'Wikipedia');
 }
 
 async function loadWikipediaProfiles() {
@@ -297,7 +300,7 @@ async function loadWikipediaProfiles() {
       if (!playerIds) continue;
 
       const profile = {
-        imageUrl: page.thumbnail?.source || page.original?.source || null,
+        wikidataId: page.pageprops?.wikibase_item || null,
         bio,
         wikipediaUrl: `https://en.wikipedia.org/wiki/${encodeURIComponent(page.title.replace(/ /g, '_'))}`,
       };
@@ -311,6 +314,116 @@ async function loadWikipediaProfiles() {
   const noArticleCount = PLAYERS.length - profiles.size;
   console.log(`Resolved Wikipedia profiles for ${profiles.size}/${PLAYERS.length} players; ${noArticleCount} have no matching article.`);
   return profiles;
+}
+
+function wikidataImage(entity) {
+  const claims = entity.claims?.P18 || [];
+  const claim = claims.find(item => item.rank === 'preferred' && item.mainsnak?.datavalue?.value)
+    || claims.find(item => item.rank !== 'deprecated' && item.mainsnak?.datavalue?.value);
+  const filename = claim?.mainsnak?.datavalue?.value;
+  return typeof filename === 'string' ? filename : null;
+}
+
+function cleanCommonsText(value) {
+  return String(value || '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;|&#160;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function commonsFileKey(filename) {
+  return String(filename || '').replace(/^File:/i, '').replace(/_/g, ' ').toLowerCase().trim();
+}
+
+function commonsMetadataUrl(value) {
+  const raw = String(value || '');
+  const href = raw.match(/href=["']([^"']+)["']/i)?.[1];
+  const url = href || cleanCommonsText(raw);
+  return /^https?:\/\//i.test(url) ? url : null;
+}
+
+async function loadWikimediaPhotos(wikipediaProfiles) {
+  const wikidataIds = [...new Set(
+    [...wikipediaProfiles.values()].map(profile => profile.wikidataId).filter(Boolean)
+  )];
+  const filesByWikidataId = new Map();
+
+  for (let offset = 0; offset < wikidataIds.length; offset += 50) {
+    const batch = wikidataIds.slice(offset, offset + 50);
+    const params = new URLSearchParams({
+      action: 'wbgetentities',
+      format: 'json',
+      maxlag: '5',
+      ids: batch.join('|'),
+      props: 'claims',
+    });
+    const result = await fetchMediaWikiApi(WIKIDATA_API, params, 'Wikidata');
+    for (const [id, entity] of Object.entries(result.entities || {})) {
+      const filename = wikidataImage(entity);
+      if (filename) filesByWikidataId.set(id, filename);
+    }
+    await sleep(250);
+  }
+
+  const filesByPlayerId = new Map();
+  for (const [playerId, profile] of wikipediaProfiles) {
+    const filename = filesByWikidataId.get(profile.wikidataId);
+    if (filename) filesByPlayerId.set(playerId, filename);
+  }
+  const filenames = [...new Set(filesByPlayerId.values())];
+  const photosByFile = new Map();
+
+  for (let offset = 0; offset < filenames.length; offset += 50) {
+    const batch = filenames.slice(offset, offset + 50);
+    const params = new URLSearchParams({
+      action: 'query',
+      format: 'json',
+      formatversion: '2',
+      maxlag: '5',
+      prop: 'imageinfo',
+      iiprop: 'url|extmetadata',
+      iiurlwidth: '330',
+      titles: batch.map(filename => `File:${filename}`).join('|'),
+    });
+    const result = await fetchMediaWikiApi(COMMONS_API, params, 'Wikimedia Commons');
+    for (const page of result.query?.pages || []) {
+      const info = page.imageinfo?.[0];
+      if (!info) continue;
+      const metadata = info.extmetadata || {};
+      const license = cleanCommonsText(metadata.LicenseShortName?.value || metadata.UsageTerms?.value);
+      const imageUrl = info.thumburl || info.url;
+      if (!license || !/^https:\/\//i.test(imageUrl || '')) {
+        console.warn(`Skipping Commons image without an HTTPS URL and license: ${page.title}`);
+        continue;
+      }
+
+      const photographer = cleanCommonsText(metadata.Artist?.value || metadata.Credit?.value) || 'Unknown author';
+      photosByFile.set(commonsFileKey(page.title), {
+        imageUrl,
+        attribution: {
+          photographer,
+          license,
+          licenseUrl: commonsMetadataUrl(metadata.LicenseUrl?.value),
+          sourceUrl: info.descriptionurl || `https://commons.wikimedia.org/wiki/${encodeURIComponent(page.title.replace(/ /g, '_'))}`,
+        },
+      });
+    }
+    await sleep(250);
+  }
+
+  const photos = new Map();
+  for (const [playerId, filename] of filesByPlayerId) {
+    const photo = photosByFile.get(commonsFileKey(filename));
+    if (photo) photos.set(playerId, photo);
+  }
+  console.log(`Resolved Wikimedia Commons portraits for ${photos.size}/${PLAYERS.length} players.`);
+  return photos;
 }
 
 async function fetchEspnJson(url) {
@@ -431,15 +544,17 @@ async function loadCricinfoProfiles() {
 
 await loadCricsheetStats();
 const wikipediaProfiles = await loadWikipediaProfiles();
+const commonsPhotos = await loadWikimediaPhotos(wikipediaProfiles);
 const cricinfoProfiles = await loadCricinfoProfiles();
 const { data: existingProfiles, error: existingProfilesError } = await sb.from('player_profiles')
-  .select('player_id, image_url, bio, wikipedia_url, cricinfo')
+  .select('player_id, image_url, image_attribution, bio, wikipedia_url, cricinfo')
   .in('player_id', PLAYERS.map(player => player.id));
 if (existingProfilesError) throw existingProfilesError;
 const cachedProfiles = new Map((existingProfiles || []).map(profile => [profile.player_id, profile]));
 
 const rows = PLAYERS.map(player => {
   const wiki = wikipediaProfiles.get(player.id);
+  const photo = commonsPhotos.get(player.id);
   const cricinfo = cricinfoProfiles.get(player.id);
   const cached = cachedProfiles.get(player.id);
   const profileStats = toProfileStats(statsById.get(player.id));
@@ -447,7 +562,8 @@ const rows = PLAYERS.map(player => {
     player_id: player.id,
     player_name: player.name,
     country: player.country,
-    image_url: wiki?.imageUrl || cached?.image_url || null,
+    image_url: photo?.imageUrl || (cached?.image_attribution ? cached.image_url : null),
+    image_attribution: photo?.attribution || cached?.image_attribution || null,
     bio: wiki?.bio || cached?.bio || null,
     wikipedia_url: wiki?.wikipediaUrl || cached?.wikipedia_url || null,
     batting: profileStats.batting,
