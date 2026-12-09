@@ -8,7 +8,8 @@ if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_KEY) {
 }
 
 const sb = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
-const CRICSHEET_URL = 'https://cricsheet.org/downloads/ipl_male_json.zip';
+const CRICSHEET_IPL_URL = 'https://cricsheet.org/downloads/ipl_male_json.zip';
+const CRICSHEET_T20I_URL = 'https://cricsheet.org/downloads/t20s_male_json.zip';
 const WIKIPEDIA_API = 'https://en.wikipedia.org/w/api.php';
 const WIKIDATA_API = 'https://www.wikidata.org/w/api.php';
 const COMMONS_API = 'https://commons.wikimedia.org/w/api.php';
@@ -95,7 +96,12 @@ function createStats() {
   };
 }
 
-const statsById = new Map(PLAYERS.map(player => [player.id, createStats()]));
+function createStatsById() {
+  return new Map(PLAYERS.map(player => [player.id, createStats()]));
+}
+
+const statsById = createStatsById();
+let t20iStatsById = createStatsById();
 const nonBowlerDismissals = new Set(['run out', 'retired hurt', 'retired out', 'obstructing the field']);
 
 function playerId(name) {
@@ -110,12 +116,12 @@ function playerId(name) {
   return matchedId;
 }
 
-function collectMatch(match, filename) {
+function collectMatch(match, filename, targetStatsById) {
   if (!match.info || !Array.isArray(match.innings)) return;
   for (const names of Object.values(match.info.players || {})) {
     for (const name of names) {
       const id = playerId(name);
-      if (id) statsById.get(id).matches.add(filename);
+      if (id) targetStatsById.get(id).matches.add(filename);
     }
   }
 
@@ -159,7 +165,7 @@ function collectMatch(match, filename) {
     }
 
     for (const [id, inningsStats] of batting) {
-      const stats = statsById.get(id).batting;
+      const stats = targetStatsById.get(id).batting;
       stats.innings++;
       stats.runs += inningsStats.runs;
       stats.balls += inningsStats.balls;
@@ -169,7 +175,7 @@ function collectMatch(match, filename) {
       else if (inningsStats.runs >= 50) stats.fifties++;
     }
     for (const [id, inningsStats] of bowling) {
-      const stats = statsById.get(id).bowling;
+      const stats = targetStatsById.get(id).bowling;
       stats.innings++;
       stats.wickets += inningsStats.wickets;
       stats.balls += inningsStats.balls;
@@ -206,19 +212,22 @@ function toProfileStats(stats) {
   return { batting, bowling };
 }
 
-async function loadCricsheetStats() {
-  console.log('Downloading Cricsheet IPL JSON archive…');
-  const response = await fetch(CRICSHEET_URL, { signal: AbortSignal.timeout(120000) });
-  if (!response.ok) throw new Error(`Cricsheet download failed: HTTP ${response.status}`);
+function hasProfileStats(stats) {
+  return Boolean(stats?.batting || stats?.bowling);
+}
+
+async function loadCricsheetStats(url, format, targetStatsById) {
+  console.log(`Downloading Cricsheet ${format} JSON archive…`);
+  const response = await fetch(url, { signal: AbortSignal.timeout(120000) });
+  if (!response.ok) throw new Error(`Cricsheet ${format} download failed: HTTP ${response.status}`);
   const zip = Buffer.from(await response.arrayBuffer());
   let matchCount = 0;
   for (const [filename, contents] of readZipEntries(zip)) {
-    collectMatch(JSON.parse(contents.toString('utf8')), filename);
+    collectMatch(JSON.parse(contents.toString('utf8')), filename, targetStatsById);
     matchCount++;
   }
-  if (!matchCount) throw new Error('Cricsheet archive did not contain JSON match files');
-  console.log(`Processed ${matchCount} Cricsheet IPL matches`);
-  console.log(`Matched ${surnameInitialMatches.size} Cricsheet name variants by surname and first initial.`);
+  if (!matchCount) throw new Error(`Cricsheet ${format} archive did not contain JSON match files`);
+  console.log(`Processed ${matchCount} Cricsheet ${format} matches`);
 }
 
 function getWikipediaCandidates() {
@@ -498,12 +507,19 @@ async function loadWikimediaPhotos(wikipediaProfiles, extraIds = new Map()) {
   return photos;
 }
 
-await loadCricsheetStats();
+await loadCricsheetStats(CRICSHEET_IPL_URL, 'IPL', statsById);
+try {
+  await loadCricsheetStats(CRICSHEET_T20I_URL, 'T20I', t20iStatsById);
+} catch (error) {
+  t20iStatsById = createStatsById();
+  console.warn(`Could not load Cricsheet T20I fallback; continuing with IPL stats: ${error.message}`);
+}
+console.log(`Matched ${surnameInitialMatches.size} Cricsheet name variants by surname and first initial.`);
 const wikipediaProfiles = await loadWikipediaProfiles();
 const extraIds = await loadWikidataFallback(wikipediaProfiles);
 const commonsPhotos = await loadWikimediaPhotos(wikipediaProfiles, extraIds);
 const { data: existingProfiles, error: existingProfilesError } = await sb.from('player_profiles')
-  .select('player_id, image_url, image_attribution, bio, wikipedia_url, batting, bowling, cricinfo')
+  .select('player_id, image_url, image_attribution, bio, wikipedia_url, batting, bowling, stats_source, cricinfo')
   .in('player_id', PLAYERS.map(player => player.id));
 if (existingProfilesError) throw existingProfilesError;
 const cachedProfiles = new Map((existingProfiles || []).map(profile => [profile.player_id, profile]));
@@ -512,7 +528,35 @@ const rows = PLAYERS.map(player => {
   const wiki = wikipediaProfiles.get(player.id);
   const photo = commonsPhotos.get(player.id);
   const cached = cachedProfiles.get(player.id);
-  const profileStats = toProfileStats(statsById.get(player.id));
+  const iplStats = toProfileStats(statsById.get(player.id));
+  const t20iStats = toProfileStats(t20iStatsById.get(player.id));
+  const cachedHasStats = hasProfileStats(cached);
+  let profileStats = { batting: null, bowling: null };
+  let statsSource = 'Unavailable';
+
+  if (hasProfileStats(iplStats)) {
+    profileStats = {
+      batting: iplStats.batting ?? (cached?.stats_source === 'Cricsheet IPL' ? cached.batting : null),
+      bowling: iplStats.bowling ?? (cached?.stats_source === 'Cricsheet IPL' ? cached.bowling : null),
+    };
+    statsSource = 'Cricsheet IPL';
+  } else if (cached?.stats_source === 'Cricsheet IPL' && cachedHasStats) {
+    profileStats = { batting: cached.batting, bowling: cached.bowling };
+    statsSource = 'Cricsheet IPL';
+  } else if (hasProfileStats(t20iStats)) {
+    profileStats = {
+      batting: t20iStats.batting ?? (cached?.stats_source === 'Cricsheet T20I' ? cached.batting : null),
+      bowling: t20iStats.bowling ?? (cached?.stats_source === 'Cricsheet T20I' ? cached.bowling : null),
+    };
+    statsSource = 'Cricsheet T20I';
+  } else if (cached?.stats_source === 'Cricsheet T20I' && cachedHasStats) {
+    profileStats = { batting: cached.batting, bowling: cached.bowling };
+    statsSource = 'Cricsheet T20I';
+  } else if (cachedHasStats) {
+    profileStats = { batting: cached.batting, bowling: cached.bowling };
+    statsSource = cached.stats_source || 'Cached stats';
+  }
+
   return {
     player_id: player.id,
     player_name: player.name,
@@ -521,16 +565,17 @@ const rows = PLAYERS.map(player => {
     image_attribution: photo?.attribution || cached?.image_attribution || null,
     bio: wiki?.bio || cached?.bio || null,
     wikipedia_url: wiki?.wikipediaUrl || cached?.wikipedia_url || null,
-    batting: profileStats.batting ?? cached?.batting ?? null,
-    bowling: profileStats.bowling ?? cached?.bowling ?? null,
+    batting: profileStats.batting,
+    bowling: profileStats.bowling,
     cricinfo: cached?.cricinfo || null,
-    stats_source: 'Cricsheet IPL',
+    stats_source: statsSource,
     bio_source: 'Wikipedia',
     source_updated_at: new Date().toISOString(),
   };
 });
 
-console.log(`Cricsheet stats found for ${[...statsById.values()].filter(stats => stats.batting.innings > 0).length} batters and ${[...statsById.values()].filter(stats => stats.bowling.innings > 0).length} bowlers.`);
+console.log(`Cricsheet IPL stats found for ${[...statsById.values()].filter(stats => stats.batting.innings > 0 || stats.bowling.innings > 0).length} players.`);
+console.log(`Cricsheet T20I stats found for ${[...t20iStatsById.values()].filter(stats => stats.batting.innings > 0 || stats.bowling.innings > 0).length} players.`);
 
 for (let offset = 0; offset < rows.length; offset += 100) {
   const { error } = await sb.from('player_profiles').upsert(rows.slice(offset, offset + 100), { onConflict: 'player_id' });

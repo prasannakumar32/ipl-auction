@@ -259,7 +259,7 @@ app.get('/api/players/:id/profile', async (req, res) => {
   if (!sb) return res.status(503).json({ error: 'Player profile cache is not configured' });
 
   const { data, error } = await sb.from('player_profiles')
-    .select('player_name, country, image_url, image_attribution, bio, wikipedia_url, batting, bowling, cricinfo')
+    .select('player_name, country, image_url, image_attribution, bio, wikipedia_url, batting, bowling, stats_source, cricinfo')
     .eq('player_id', player.id)
     .maybeSingle();
   if (error) {
@@ -277,6 +277,7 @@ app.get('/api/players/:id/profile', async (req, res) => {
     profileUrl: data.wikipedia_url,
     batting: data.batting,
     bowling: data.bowling,
+    statsSource: data.stats_source,
     cricinfo: data.cricinfo,
   };
   playerProfileCache.set(player.id, profile);

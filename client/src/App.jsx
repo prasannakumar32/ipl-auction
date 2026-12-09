@@ -500,13 +500,18 @@ function PlayerProfile({ player }) {
   const batting = profile?.batting;
   const bowling = profile?.bowling;
   const cricinfo = profile?.cricinfo;
+  const statsSourceLabel = profile?.statsSource === 'Cricsheet IPL' ? 'IPL Stats · Cricsheet'
+    : profile?.statsSource === 'Cricsheet T20I' ? 'T20I Stats · Cricsheet'
+    : profile?.statsSource === 'ESPNcricinfo T20' ? 'T20 Career Stats · ESPNcricinfo'
+    : profile?.statsSource === 'Unavailable' ? 'Stats unavailable'
+    : 'Career stats';
   const hasCricinfoData = Object.values(cricinfo || {}).some(value =>
     value !== null && value !== undefined && value !== ''
   );
   return (
     <div className="t20i-panel">
       <div className="t20i-heading">
-        <span>IPL Stats · Cricsheet</span>
+        <span>{statsSourceLabel}</span>
         {profile?.profileUrl && <a href={profile.profileUrl} target="_blank" rel="noreferrer">Wikipedia ↗</a>}
       </div>
       {loading ? (
