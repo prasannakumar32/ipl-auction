@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { clientId, socket } from './socket.js';
+import { clientId, SERVER, socket } from './socket.js';
 import VoiceChat from './VoiceChat.jsx';
 import { discordInvite, supabase } from './supabase.js';
 
