@@ -107,7 +107,10 @@ function closeLot(room) {
   if (c.bidder) {
     const t = room.teams[c.bidder];
     t.purse -= c.bid; t.slots -= 1; if (p.overseas) t.osLeft -= 1;
-    t.bought.push({ id: p.id, name: p.name, price: c.bid, role: p.role, overseas: p.overseas });
+    t.bought.push({
+      id: p.id, name: p.name, price: c.bid, role: p.role, country: p.country,
+      overseas: p.overseas, capped: p.capped, setCode: p.setCode, base: p.base,
+    });
     room.sales.push({ lotNo: c.lotNo, playerId: p.id, teamId: c.bidder, price: c.bid });
     room.lastResult = { sold: true, player: p, teamId: c.bidder, price: c.bid };
     room.log.push({ t: Date.now(), text: `SOLD: ${p.name} → ${c.bidder} for ${c.bid} L`, sold: true });

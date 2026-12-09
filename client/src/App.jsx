@@ -391,6 +391,52 @@ function useCountdown(endsAt, offset) {
   return endsAt ? Math.max(0, Math.ceil((endsAt - (now + offset)) / 1000)) : 0;
 }
 
+const playerPortraitCache = new Map();
+
+function PlayerPortrait({ player }) {
+  const [photo, setPhoto] = useState(() => playerPortraitCache.get(player.name) || player.imageUrl || '');
+  const [loaded, setLoaded] = useState(false);
+  const initials = player.name.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase();
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoaded(false);
+    setPhoto(playerPortraitCache.get(player.name) || player.imageUrl || '');
+
+    const cached = playerPortraitCache.get(player.name);
+    if (cached || !player.name) return;
+
+    const controller = new AbortController();
+    const query = encodeURIComponent(`${player.name} cricket ${player.country === 'India' ? 'India' : player.country}`);
+    fetch(`https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${query}&gsrlimit=5&prop=pageimages&piprop=thumbnail&pithumbsize=500&pilimit=5`, {
+      signal: controller.signal,
+    })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => {
+        if (cancelled || !data?.query?.pages) return;
+        const page = Object.values(data.query.pages).find(item =>
+          item.thumbnail?.source && !/list of|category:/i.test(item.title)
+        );
+        if (page?.thumbnail?.source) {
+          playerPortraitCache.set(player.name, page.thumbnail.source);
+          setPhoto(page.thumbnail.source);
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; controller.abort(); };
+  }, [player.name, player.country, player.imageUrl]);
+
+  return (
+    <div className={`player-portrait ${loaded ? 'loaded' : ''}`}>
+      {photo ? (
+        <img src={photo} alt={player.name} onLoad={() => setLoaded(true)} onError={() => setPhoto('')} />
+      ) : (
+        <span aria-label={player.name}>{initials}</span>
+      )}
+    </div>
+  );
+}
+
 function Auction({ room, myMember, teamsMeta, offset }) {
   const c = room.current;
   const secs = useCountdown(c?.endsAt, offset);
@@ -444,12 +490,17 @@ function Auction({ room, myMember, teamsMeta, offset }) {
           {c && room.phase === 'lot' ? (
             <>
               <div style={{ marginTop: 14 }} className="mut">Set {c.player.setCode}</div>
-              <div className="name">{c.player.name}</div>
-              <div className="tags">
-                <span className="tag">{c.player.role}</span>
-                <span className={`tag ${c.player.overseas ? 'os' : ''}`}>{c.player.country}{c.player.overseas ? ' ✈ overseas' : ''}</span>
-                <span className={`tag ${c.player.capped ? 'cap' : ''}`}>{c.player.capped ? 'Capped' : 'Uncapped'}</span>
-                <span className="tag">Base {fmt(c.player.base)}</span>
+              <div className="lot-player">
+                <PlayerPortrait player={c.player} />
+                <div className="lot-player-details">
+                  <div className="name">{c.player.name}</div>
+                  <div className="tags">
+                    <span className="tag">{c.player.role}</span>
+                    <span className={`tag ${c.player.overseas ? 'os' : ''}`}>{c.player.country}{c.player.overseas ? ' ✈ overseas' : ''}</span>
+                    <span className={`tag ${c.player.capped ? 'cap' : ''}`}>{c.player.capped ? 'Capped' : 'Uncapped'}</span>
+                    <span className="tag">Base {fmt(c.player.base)}</span>
+                  </div>
+                </div>
               </div>
               <div className="bidrow">
                 <div>
