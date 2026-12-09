@@ -14,18 +14,6 @@
 			"isBackground": false,
 			"problemMatcher": [],
 			"group": "build"
-		},
-		{
-			"label": "Clean install client dependencies",
-			"type": "shell",
-			"command": "powershell",
-			"args": [
-				"-NoProfile",
-				"-Command",
-				"Set-Location .\\client; npm ci"
-			],
-			"isBackground": false,
-			"problemMatcher": []
 		}
 	]
 }

@@ -73,7 +73,11 @@ When an auction completes, its saved room and `sales` rows are deleted from Supa
 
 ## Optional sign-in, voice, and Discord
 
-Google sign-in is optional; guests can still create and join rooms. For local development, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `client/.env`. Enable the Google provider in Supabase Authentication and add the app origins (for example, `http://localhost:5173` and your Render URL) to the allowed redirect URLs. Never put the Supabase service-role key in the client.
+Google sign-in is optional; guests can still create and join rooms.
+
+1. In Supabase **Authentication → Providers → Google**, enable Google and add your Google OAuth client ID and secret. Use the callback URL shown by Supabase as the authorized redirect URI in Google Cloud.
+2. In Supabase **Authentication → URL Configuration**, set the app's site URL and allow the local origin (`http://localhost:5173`) and deployed Render origin.
+3. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `client/.env` locally and in the Render service environment. The anon key is intended for client use; never expose `SUPABASE_SERVICE_KEY` or the Google client secret.
 
 The microphone is opt-in and only requests permission after a player presses **Enable mic**. Voice connects peers directly using WebRTC; users can mute or leave voice at any time. Set `VITE_DISCORD_INVITE` to a Discord invite URL to show the fallback **Join Discord** button. For Render, set the three `VITE_...` values in the service environment before building the client.
 
