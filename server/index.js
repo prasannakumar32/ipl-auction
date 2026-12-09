@@ -125,10 +125,10 @@ function closeLot(room) {
   persist(room); emitState(room);
 }
 
-function passLot(room, passSet = false) {
+function passLot(room, passSet = false, allowBotBid = false) {
   const c = room.current;
   if (room.status !== 'live' || room.phase !== 'lot' || !c) return 'No active player to pass';
-  if (c.bidder) return 'Cannot pass after bidding has started';
+  if (c.bidder && !(allowBotBid && !room.teams[c.bidder]?.owner)) return 'Cannot pass after bidding has started';
 
   const passedIds = [c.player.id];
   if (passSet) {
@@ -186,6 +186,7 @@ function view(room) {
   return {
     code: room.code, visibility: room.visibility, status: room.status, phase: room.phase, serverNow: Date.now(), teams: room.teams,
     members: Object.values(room.members).map(m => ({ memberId: m.memberId, name: m.name, teamId: m.teamId, isHost: m.isHost })),
+    activeMemberCount: connectedRoomMembers(room).size,
     current: room.current, lastResult: room.lastResult, log: room.log.slice(-25), upcoming,
     progress: { done: room.cursor, total: room.queue.length, accel: room.accel }, paused: !!room.pausedAt,
     cleanupPending: room.cleanupPending, cleanupError: room.cleanupError,
@@ -289,6 +290,21 @@ const io = new Server(server, { cors: { origin: ORIGIN === '*' ? true : ORIGIN.s
 
 function member(room, clientId) { return room.members[clientId]; }
 
+function connectedRoomMembers(room) {
+  const socketIds = io.sockets.adapter.rooms.get(room.code) || [];
+  return new Set([...socketIds].map(socketId => {
+    const roomSocket = io.sockets.sockets.get(socketId);
+    return roomSocket?.data?.code === room.code ? roomSocket.data.clientId : null;
+  }).filter(Boolean));
+}
+
+function isSoloHost(room, socket, m) {
+  if (!room || !m?.isHost) return false;
+  const clientId = socket.data?.clientId;
+  const activeMembers = connectedRoomMembers(room);
+  return !!clientId && activeMembers.size === 1 && activeMembers.has(clientId);
+}
+
 io.on('connection', socket => {
   socket.on('rooms:discover', cb => { if (typeof cb === 'function') cb(publicRoomList()); });
 
@@ -317,6 +333,20 @@ io.on('connection', socket => {
     if (!member(room, clientId) && !name?.trim()) return cb?.({ error: 'Enter your name' });
     if (!member(room, clientId) && room.status === 'done') return cb?.({ error: 'Auction already finished' });
     enter(room, clientId, name?.trim() || member(room, clientId)?.name, false, cb);
+  });
+
+  socket.on('room:leave', (_, cb) => {
+    const { code } = socket.data || {};
+    const room = rooms.get(code);
+    if (!room) {
+      socket.data = {};
+      return cb?.({});
+    }
+    socket.leave(code);
+    socket.data = {};
+    emitState(room);
+    if (room.status === 'lobby') emitRoomDirectory();
+    cb?.({});
   });
 
   const ctx = () => {
@@ -359,12 +389,14 @@ io.on('connection', socket => {
   socket.on('auction:pass-player', (_, cb) => {
     const { room, m } = ctx();
     if (!m?.isHost) return cb?.({ error: 'Only the host can pass players' });
-    cb?.({ error: passLot(room) });
+    if (!isSoloHost(room, socket, m)) return cb?.({ error: 'The host can pass players only when alone in the room' });
+    cb?.({ error: passLot(room, false, true) });
   });
   socket.on('auction:pass-set', (_, cb) => {
     const { room, m } = ctx();
     if (!m?.isHost) return cb?.({ error: 'Only the host can pass a set' });
-    cb?.({ error: passLot(room, true) });
+    if (!isSoloHost(room, socket, m)) return cb?.({ error: 'The host can pass a set only when alone in the room' });
+    cb?.({ error: passLot(room, true, true) });
   });
   socket.on('bid', (_, cb) => {
     const { room, m } = ctx(); if (!m?.teamId) return cb?.({ error: 'Pick a team first' });
@@ -421,6 +453,7 @@ io.on('connection', socket => {
     const { code } = socket.data || {};
     const room = rooms.get(code);
     if (room?.voiceMembers.delete(socket.id)) socket.to(code).emit('voice:peer-left', { peerId: socket.id });
+    if (room) emitState(room);
   });
 });
 

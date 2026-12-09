@@ -60,6 +60,7 @@ export default function App() {
     localStorage.setItem('ipl_session', JSON.stringify({ code: r.code, name }));
   };
   const leave = () => {
+    if (socket.connected) socket.emit('room:leave');
     localStorage.removeItem('ipl_session'); setMe(null); setRoom(null);
     setClosingRoom(false); setCloseRoomError('');
   };
@@ -566,6 +567,7 @@ function Auction({ room, myMember, teamsMeta, offset }) {
   const [msg, setMsg] = useState('');
   const myTeam = myMember?.teamId && room.teams[myMember.teamId];
   const isHost = myMember?.isHost;
+  const hostAlone = isHost && room.activeMemberCount === 1;
   const next = c ? (c.bidder ? c.bid + incr(c.bid) : c.player.base) : 0;
   const holder = c?.bidder && teamsMeta[c.bidder];
 
@@ -608,10 +610,12 @@ function Auction({ room, myMember, teamsMeta, offset }) {
             {isHost && (
               <div className="row">
                 {room.status === 'live' && c && room.phase === 'lot' && (
-                  <>
-                    <button className="btn ghost sm" disabled={!!c.bidder} onClick={() => host('auction:pass-player')}>Pass player</button>
-                    <button className="btn ghost sm" disabled={!!c.bidder} onClick={passSet}>Pass set</button>
-                  </>
+                  hostAlone ? (
+                    <>
+                      <button className="btn ghost sm" disabled={!!c.bidder && !!room.teams[c.bidder]?.owner} onClick={() => host('auction:pass-player')}>Pass player</button>
+                      <button className="btn ghost sm" disabled={!!c.bidder && !!room.teams[c.bidder]?.owner} onClick={passSet}>Pass set</button>
+                    </>
+                  ) : <span className="mut host-skip-note">Skip is available when you’re alone in the room</span>
                 )}
                 {room.status === 'live' ? <button className="btn ghost sm" onClick={() => host('auction:pause')}>Pause</button> : <button className="btn gold sm" onClick={() => host('auction:resume')}>Resume</button>}
               </div>

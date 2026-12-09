@@ -12,12 +12,9 @@ const CRICSHEET_URL = 'https://cricsheet.org/downloads/ipl_male_json.zip';
 const WIKIPEDIA_API = 'https://en.wikipedia.org/w/api.php';
 const WIKIDATA_API = 'https://www.wikidata.org/w/api.php';
 const COMMONS_API = 'https://commons.wikimedia.org/w/api.php';
-const ESPN_SEARCH_API = 'https://site.web.api.espn.com/apis/search/v2';
-const ESPN_ATHLETE_API = 'https://site.web.api.espn.com/apis/common/v3/sports/cricket/icc.cricket/athletes';
 const WIKIPEDIA_HEADERS = {
   'User-Agent': 'IPL-Auction-Mock/1.0 (https://github.com/prasannakumar32/ipl-auction)',
 };
-const ESPN_HEADERS = { 'User-Agent': WIKIPEDIA_HEADERS['User-Agent'] };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const normalizeName = name => name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const playerByName = new Map(PLAYERS.map(player => [normalizeName(player.name), player.id]));
@@ -348,10 +345,36 @@ function commonsMetadataUrl(value) {
   return /^https?:\/\//i.test(url) ? url : null;
 }
 
-async function loadWikimediaPhotos(wikipediaProfiles) {
-  const wikidataIds = [...new Set(
-    [...wikipediaProfiles.values()].map(profile => profile.wikidataId).filter(Boolean)
-  )];
+async function loadWikidataFallback(wikipediaProfiles) {
+  const found = new Map();
+  for (const player of PLAYERS) {
+    if (wikipediaProfiles.has(player.id)) continue;
+    const params = new URLSearchParams({
+      action: 'wbsearchentities',
+      format: 'json',
+      language: 'en',
+      type: 'item',
+      limit: '5',
+      maxlag: '5',
+      search: player.name,
+    });
+    const result = await fetchMediaWikiApi(WIKIDATA_API, params, 'Wikidata');
+    const hit = (result.search || []).find(item =>
+      /cricket/i.test(item.description || '') &&
+      normalizeName(item.label || '') === normalizeName(player.name)
+    );
+    if (hit) found.set(player.id, hit.id);
+    await sleep(250);
+  }
+  console.log(`Wikidata search matched ${found.size} more players without a Wikipedia article.`);
+  return found;
+}
+
+async function loadWikimediaPhotos(wikipediaProfiles, extraIds = new Map()) {
+  const wikidataIds = [...new Set([
+    ...[...wikipediaProfiles.values()].map(profile => profile.wikidataId).filter(Boolean),
+    ...extraIds.values(),
+  ])];
   const filesByWikidataId = new Map();
 
   for (let offset = 0; offset < wikidataIds.length; offset += 50) {
@@ -375,6 +398,10 @@ async function loadWikimediaPhotos(wikipediaProfiles) {
   for (const [playerId, profile] of wikipediaProfiles) {
     const filename = filesByWikidataId.get(profile.wikidataId);
     if (filename) filesByPlayerId.set(playerId, filename);
+  }
+  for (const [playerId, wikidataId] of extraIds) {
+    const filename = filesByWikidataId.get(wikidataId);
+    if (filename && !filesByPlayerId.has(playerId)) filesByPlayerId.set(playerId, filename);
   }
   const filenames = [...new Set(filesByPlayerId.values())];
   const photosByFile = new Map();
@@ -426,126 +453,10 @@ async function loadWikimediaPhotos(wikipediaProfiles) {
   return photos;
 }
 
-async function fetchEspnJson(url) {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    let response;
-    try {
-      response = await fetch(url, {
-        headers: ESPN_HEADERS,
-        signal: AbortSignal.timeout(15000),
-      });
-    } catch (error) {
-      if (attempt === 4) throw error;
-      await sleep(1000 * (2 ** attempt));
-      continue;
-    }
-
-    if (response.status === 404) return null;
-    if (response.ok) return response.json();
-    if (response.status !== 429 && response.status < 500) {
-      throw new Error(`ESPN returned HTTP ${response.status}`);
-    }
-    if (attempt === 4) throw new Error(`ESPN returned HTTP ${response.status} after retries`);
-
-    const retryAfter = response.headers.get('retry-after');
-    const retrySeconds = Number(retryAfter);
-    const retryDate = retryAfter ? Date.parse(retryAfter) : NaN;
-    const delay = Number.isFinite(retrySeconds) && retrySeconds > 0
-      ? retrySeconds * 1000
-      : Number.isFinite(retryDate)
-        ? Math.max(1000, retryDate - Date.now())
-        : 1000 * (2 ** attempt);
-    console.warn(`ESPN throttled the import; retrying in ${Math.ceil(delay / 1000)}s`);
-    await sleep(delay);
-  }
-  throw new Error('ESPN request retry limit exceeded');
-}
-
-function styleDescription(styles) {
-  if (!Array.isArray(styles)) return null;
-  const descriptions = [...new Set(styles
-    .map(style => style?.description)
-    .filter(description => typeof description === 'string' && description))];
-  return descriptions.length ? descriptions.join(', ') : null;
-}
-
-async function loadCricinfoProfiles() {
-  const profiles = new Map();
-  let nextPlayer = 0;
-  let notFound = 0;
-  let failures = 0;
-  const worker = async () => {
-    while (nextPlayer < PLAYERS.length) {
-      const player = PLAYERS[nextPlayer++];
-      try {
-        const searchParams = new URLSearchParams({
-          query: player.name,
-          limit: '5',
-          type: 'player',
-          sport: 'cricket',
-        });
-        const search = await fetchEspnJson(`${ESPN_SEARCH_API}?${searchParams}`);
-        const result = search?.results?.flatMap(group => group.contents || []).find(candidate =>
-          candidate.sport === 'cricket' &&
-          normalizeName(candidate.displayName || '') === normalizeName(player.name)
-        );
-        if (result) {
-          const playerCard = result.link?.web || null;
-          const athleteId = result.uid?.match(/~a:(\d+)/)?.[1]
-            || playerCard?.match(/\/player\/(\d+)\.html/)?.[1]
-            || (/^\d+$/.test(result.id) ? result.id : null);
-          const response = athleteId
-            ? await fetchEspnJson(`${ESPN_ATHLETE_API}/${encodeURIComponent(athleteId)}?region=in&lang=en`)
-            : null;
-          const athlete = response?.athlete;
-          if (athlete) {
-            const athletePlayerCard = athlete.links?.find(link => link.rel?.includes('playercard'))?.href;
-            profiles.set(player.id, {
-              id: String(athlete.id || result.id),
-              fullName: athlete.fullName || athlete.displayName || result.displayName,
-              role: athlete.position?.name || null,
-              team: athlete.team?.displayName || result.subtitle || null,
-              dateOfBirth: athlete.displayDOB || athlete.dateOfBirth || null,
-              age: athlete.age ?? null,
-              gender: athlete.gender || null,
-              battingStyle: styleDescription(athlete.batStyle),
-              bowlingStyle: styleDescription(athlete.bowlStyle),
-              profileUrl: athletePlayerCard || playerCard,
-            });
-          } else {
-            profiles.set(player.id, {
-              id: athleteId,
-              fullName: result.displayName,
-              role: result.description || null,
-              team: result.subtitle || null,
-              dateOfBirth: null,
-              age: null,
-              gender: null,
-              battingStyle: null,
-              bowlingStyle: null,
-              profileUrl: playerCard,
-            });
-          }
-        } else {
-          notFound++;
-        }
-      } catch (error) {
-        failures++;
-        console.warn(`ESPNcricinfo profile failed for ${player.name}: ${error.message}`);
-      }
-      await sleep(350);
-    }
-  };
-
-  await Promise.all(Array.from({ length: 2 }, worker));
-  console.log(`Resolved ESPNcricinfo details for ${profiles.size}/${PLAYERS.length} players; ${notFound} not found and ${failures} requests failed.`);
-  return profiles;
-}
-
 await loadCricsheetStats();
 const wikipediaProfiles = await loadWikipediaProfiles();
-const commonsPhotos = await loadWikimediaPhotos(wikipediaProfiles);
-const cricinfoProfiles = await loadCricinfoProfiles();
+const extraIds = await loadWikidataFallback(wikipediaProfiles);
+const commonsPhotos = await loadWikimediaPhotos(wikipediaProfiles, extraIds);
 const { data: existingProfiles, error: existingProfilesError } = await sb.from('player_profiles')
   .select('player_id, image_url, image_attribution, bio, wikipedia_url, cricinfo')
   .in('player_id', PLAYERS.map(player => player.id));
@@ -555,7 +466,6 @@ const cachedProfiles = new Map((existingProfiles || []).map(profile => [profile.
 const rows = PLAYERS.map(player => {
   const wiki = wikipediaProfiles.get(player.id);
   const photo = commonsPhotos.get(player.id);
-  const cricinfo = cricinfoProfiles.get(player.id);
   const cached = cachedProfiles.get(player.id);
   const profileStats = toProfileStats(statsById.get(player.id));
   return {
@@ -568,7 +478,7 @@ const rows = PLAYERS.map(player => {
     wikipedia_url: wiki?.wikipediaUrl || cached?.wikipedia_url || null,
     batting: profileStats.batting,
     bowling: profileStats.bowling,
-    cricinfo: cricinfo || cached?.cricinfo || null,
+    cricinfo: cached?.cricinfo || null,
     stats_source: 'Cricsheet IPL',
     bio_source: 'Wikipedia',
     source_updated_at: new Date().toISOString(),

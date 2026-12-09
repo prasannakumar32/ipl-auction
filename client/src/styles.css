@@ -710,6 +710,13 @@ input:focus {
   max-width: 300px;
 }
 
+.host-skip-note {
+  max-width: 180px;
+  font-size: 10px;
+  line-height: 1.3;
+  text-align: right;
+}
+
 .voice-panel {
   display: flex;
   align-items: center;

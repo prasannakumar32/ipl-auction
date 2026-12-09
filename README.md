@@ -10,7 +10,7 @@ A multiplayer IPL auction simulator built with React, Vite, Express, and Socket.
 - Retained squads grouped into batsmen, bowlers, and all-rounders.
 - Automated bidding for unclaimed teams.
 - Bid increments, squad/purse checks, and an automatic hammer when the timer expires.
-- Host-only controls to pass the current player or the remaining players in their set.
+- The host can pass a live player or set only when alone in the room; in solo play, bot bids can be overridden.
 - One accelerated return round for unsold players.
 - Optional Supabase persistence for rooms, sale history, and pre-fetched player profiles.
 - Optional Google sign-in, in-room voice chat, and a Discord invite link.
@@ -91,7 +91,7 @@ The microphone is opt-in and only requests permission after a player presses **E
 1. Create a Supabase project and run [`supabase/schema.sql`](./supabase/schema.sql) in its SQL Editor. For an existing project, run it again to add the profile table or missing `cricinfo` and `image_attribution` columns.
 2. Copy `server/.env.example` to `server/.env` and set `SUPABASE_URL` and `SUPABASE_SERVICE_KEY`. Keep the service key on the server; never expose it to the client.
 3. From `server`, run `npm run seed` to upload the team and player data.
-4. Run `npm run prefetch:profiles` once to download Cricsheet IPL match data, calculate IPL batting/bowling statistics, fetch Wikipedia biographies, resolve free Wikimedia Commons photos through Wikidata, fetch ESPNcricinfo profile details, and cache the data in `player_profiles`.
+4. Run `npm run prefetch:profiles` once to download Cricsheet IPL match data, calculate IPL batting/bowling statistics, fetch Wikipedia biographies, resolve Wikimedia Commons photos through Wikidata (including a Wikidata search fallback when no Wikipedia article is found), and cache the data in `player_profiles`. Existing cached `cricinfo` values are preserved but are no longer refreshed by this script.
 
 The server reads profiles from Supabase through `/api/players/:id/profile`; requests do not scrape or recalculate external data. Photo credits and license links appear below each Commons portrait. Players without an available Commons photo use initials. Re-run the prefetch command only when you want to refresh the cached profile data, then restart the server to clear its in-memory profile cache.
 
