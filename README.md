@@ -1,46 +1,76 @@
-# 🏏 IPL 2027 Mock Auction
+# IPL 2027 Mock Auction
 
-React (Vite) + Node (Express + Socket.IO) + Supabase (Postgres).
-Real IPL 2027 retentions, purses and auction slots (Nov 2026), and the 282-player shortlist for the Goa auction (16 Dec 2026).
+A multiplayer IPL auction simulator built with React, Vite, Express, and Socket.IO. Create a room, pick a franchise, and compete against friends while bots manage unclaimed teams.
 
-## How it plays
-1. One person creates a room and shares the 5-letter code.
-2. Friends join and each claims a franchise. **Unclaimed teams are played by bots.**
-3. Host starts the auction. Lots run set by set (marquee batters first). Space bar = bid.
-4. Bots bid using a hidden valuation per player, their purse, squad slots and overseas limits.
-5. Unsold players come back once in an accelerated round. Results screen at the end.
+## Features
 
-Rules enforced: purse (including a minimum-price reserve for every remaining squad slot), remaining auction slots, overseas slots, IPL bid increments (+5L / +10L / +20L / +25L). Each lot starts with a 20s timer; every valid bid resets it to 10s, and the server automatically hammers the lot when the timer expires. The host can still force the hammer early.
+- Live rooms with a shareable code and reconnect support.
+- Nine franchises with their configured purse, slots, and overseas-player limits.
+- Automated bidding for unclaimed teams.
+- Bid increments, squad/purse checks, and an automatic hammer when the timer expires.
+- One accelerated return round for unsold players.
+- Optional Supabase persistence for rooms and sale history.
 
-## Setup
-### 1. Supabase
-- Create a project, open **SQL Editor**, run `supabase/schema.sql`.
-- Copy the project URL and the **service_role** key (Settings → API). Never put this key in the client.
+## Run locally
 
-### 2. Server
-```bash
-cd server
-cp .env.example .env      # fill SUPABASE_URL and SUPABASE_SERVICE_KEY
+You need Node.js and npm. Open two PowerShell terminals at the repository root.
+
+### 1. Start the server
+
+```powershell
+cd .\server
 npm install
-npm run seed              # uploads teams + players to Supabase (once)
-npm run dev               # http://localhost:4000
+npm run dev
 ```
-### 3. Client
-```bash
-cd client
-cp .env.example .env      # VITE_SERVER_URL=http://localhost:4000
+
+The server listens on `http://localhost:4000`. Supabase is optional; without it, rooms are held in memory and are not saved after a server restart.
+
+### 2. Start the client
+
+In the second terminal:
+
+```powershell
+cd .\client
 npm install
-npm run dev               # http://localhost:5173
+npm run dev
 ```
-Friends on the same Wi-Fi: use your LAN IP in `VITE_SERVER_URL` and set `CLIENT_ORIGIN=*` on the server.
-To play over the internet: deploy `server` (Render/Railway/Fly), deploy `client` (Vercel/Netlify) with `VITE_SERVER_URL` pointing at the server, and set `CLIENT_ORIGIN` to the client URL.
 
-## Where things are
-- `server/data/teams.js` – retentions, purses, slots. `server/data/players.js` – auction pool by set.
-- `server/index.js` – rooms, auction engine, bot logic, Supabase persistence (rooms restore after a restart, paused).
-- `client/src/App.jsx` – Home, Lobby, live Auction, Results.
+Open the Vite URL printed in the terminal (usually `http://localhost:5173`). The client connects to `http://localhost:4000` by default.
 
-## Data notes
-- RCB and GT retained lists from the source have 19 and 23 names vs. 20 and 22 in another source; the game uses the published purse/slots, which are what drive the rules.
-- Retained players are shown by name only (no roles/prices), as the auction only needs purse and slots.
-- Shortlist and retentions can change before 16 Dec; edit the two data files to update.
+## Production build
+
+Build and preview the client:
+
+```powershell
+cd .\client
+npm run build
+npm run preview
+```
+
+Vite writes the production files to `client/dist`. Run the server in production with:
+
+```powershell
+cd .\server
+npm start
+```
+
+Set `VITE_SERVER_URL` when deploying the client and `CLIENT_ORIGIN` when deploying the server so they point to each other.
+
+## Optional: Supabase persistence
+
+1. Create a Supabase project and run [`supabase/schema.sql`](./supabase/schema.sql) in its SQL Editor.
+2. Copy `server/.env.example` to `server/.env` and set `SUPABASE_URL` and `SUPABASE_SERVICE_KEY`. Keep the service key on the server; never expose it to the client.
+3. From `server`, run `npm run seed` once to upload the team and player data.
+
+## Project structure
+
+- `client/src/App.jsx` — lobby, auction, squads, and results.
+- `client/src/styles.css` — responsive visual styling.
+- `server/index.js` — room events, bidding rules, bot logic, timer, and persistence.
+- `server/data/teams.js` — franchise purse, slots, overseas allowance, and retained players.
+- `server/data/players.js` — auction pool organized by set.
+- `supabase/schema.sql` — optional persistence schema.
+
+## Auction notes
+
+The game uses the configured franchise data and 282-player shortlist in `server/data`. Unsold players return once in an accelerated round. Retained players are shown by name; their purse and roster slots are accounted for in the franchise data.
