@@ -217,6 +217,105 @@ const app = express();
 app.use(cors({ origin: ORIGIN === '*' ? true : ORIGIN.split(',') }));
 app.get('/api/health', (_, res) => res.json({ ok: true, rooms: rooms.size, db: !!sb }));
 app.get('/api/meta', (_, res) => res.json({ teams: TEAMS.map(({ id, name, color, retained, purse, slots, os }) => ({ id, name, color, retained, purse, slots, os })), playerCount: PLAYERS.length }));
+
+const playerProfileCache = new Map();
+const decodeHtml = value => String(value || '')
+  .replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&#39;|&apos;/gi, "'")
+  .replace(/&quot;/gi, '"').replace(/&ndash;|&#8211;/gi, '-').replace(/&mdash;|&#8212;/gi, '-')
+  .replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+
+app.get('/api/player-profile', async (req, res) => {
+  const name = String(req.query.name || '').trim().slice(0, 80);
+  if (!name) return res.status(400).json({ error: 'Player name is required' });
+  const cacheKey = name.toLowerCase();
+  const cached = playerProfileCache.get(cacheKey);
+  if (cached && Date.now() - cached.time < 6 * 60 * 60 * 1000) return res.json(cached.data);
+
+  const headers = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36' };
+  let espn = null;
+  try {
+    const searchUrl = `https://site.web.api.espn.com/apis/search/v2?query=${encodeURIComponent(name)}&limit=5&type=player&sport=cricket`;
+    const response = await fetch(searchUrl, { headers, signal: AbortSignal.timeout(8000) });
+    if (response.ok) {
+      const json = await response.json();
+      espn = json.results?.flatMap(group => group.contents || []).find(player =>
+        player.sport === 'cricket' &&
+        player.displayName?.toLowerCase() === name.toLowerCase()
+      ) || json.results?.flatMap(group => group.contents || []).find(player => player.sport === 'cricket');
+    }
+  } catch {}
+
+  let profileUrl = null;
+  let html = '';
+  try {
+    const bingUrl = `https://www.bing.com/search?q=${encodeURIComponent(`${name} Cricbuzz profile`)}`;
+    const response = await fetch(bingUrl, { headers, signal: AbortSignal.timeout(8000) });
+    if (response.ok) {
+      const searchHtml = await response.text();
+      const match = searchHtml.match(/https?:\/\/(?:m\.)?cricbuzz\.com\/profiles\/\d+\/[a-z0-9-]+/i);
+      if (match) profileUrl = match[0].replace('www.cricbuzz.com', 'm.cricbuzz.com');
+    }
+  } catch {}
+
+  if (profileUrl) {
+    try {
+      const response = await fetch(profileUrl, { headers, signal: AbortSignal.timeout(8000) });
+      if (response.ok) html = await response.text();
+    } catch {}
+  }
+
+  const tableRows = [];
+  for (const table of html.matchAll(/<table[\s\S]*?<\/table>/gi)) {
+    const rows = [];
+    for (const row of table[0].matchAll(/<tr[\s\S]*?>([\s\S]*?)<\/tr>/gi)) {
+      const cells = [...row[1].matchAll(/<(?:td|th)[^>]*>([\s\S]*?)<\/(?:td|th)>/gi)]
+        .map(cell => decodeHtml(cell[1]));
+      if (cells.length) rows.push(cells);
+    }
+    tableRows.push({ rows, html: table[0] });
+  }
+
+  let batting = null;
+  let bowling = null;
+  tableRows.forEach(table => {
+    const { rows, html: tableHtml } = table;
+    const t20Row = rows.find(row => /^t20(?:i)?$/i.test(row[0] || '') || /^t20i$/i.test(row[0] || ''));
+    if (!t20Row) return;
+    if (/highest|hundreds|strike rate|s\/r/i.test(tableHtml) && t20Row.length >= 8) {
+      batting = {
+        matches: t20Row[1], innings: t20Row[2], runs: t20Row[3],
+        highest: t20Row[5], average: t20Row[6], strikeRate: t20Row[7],
+        hundreds: t20Row[12] || '-', fifties: t20Row[11] || '-',
+      };
+    }
+    if (/best bowling|economy|5w/i.test(tableHtml) && t20Row.length >= 10) {
+      bowling = {
+        wickets: t20Row[5], balls: t20Row[3], runs: t20Row[4],
+        average: t20Row[6], economy: t20Row[7], best: t20Row[9] || '-',
+      };
+    }
+  });
+
+  const ogImageMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)
+    || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
+  const profileImageMatch = html.match(/<img[^>]+(?:src|data-src)="([^"]*(?:cricbuzz|static)[^"]*)"/i);
+  const imageMatch = ogImageMatch?.[1] || profileImageMatch?.[1] || null;
+  const roleMatch = html.match(/Role[\s\S]{0,80}?<[^>]+>([^<]+)/i);
+  const data = {
+    name,
+    country: espn?.subtitle || null,
+    image: espn?.image?.default && !/default-player-logo/i.test(espn.image.default)
+      ? espn.image.default
+      : (imageMatch ? (imageMatch.startsWith('//') ? `https:${imageMatch}` : imageMatch) : null),
+    role: roleMatch ? decodeHtml(roleMatch[1]) : (espn?.description || null),
+    profileUrl: profileUrl || espn?.link?.web || null,
+    batting,
+    bowling,
+  };
+  playerProfileCache.set(cacheKey, { time: Date.now(), data });
+  res.json(data);
+});
+
 const clientDist = fileURLToPath(new URL('../client/dist', import.meta.url));
 app.use(express.static(clientDist));
 const server = http.createServer(app);

@@ -1030,6 +1030,87 @@ input:focus {
   letter-spacing: -.08em;
 }
 
+.t20i-panel {
+  margin-top: 10px;
+  padding: 10px 11px;
+  border: 1px solid rgb(95 119 151 / 24%);
+  border-radius: 12px;
+  background: rgb(8 13 24 / 36%);
+}
+
+.t20i-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--gold-bright);
+  font-size: 11px;
+  font-weight: 850;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.t20i-heading a {
+  color: var(--muted);
+  font-size: 11px;
+  text-decoration: none;
+  text-transform: none;
+}
+
+.t20i-heading a:hover {
+  color: var(--text);
+}
+
+.t20i-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 7px;
+}
+
+.t20i-section {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: end;
+  gap: 5px;
+  min-width: 0;
+}
+
+.t20i-section > strong {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.t20i-section > span {
+  min-width: 0;
+  text-align: center;
+}
+
+.t20i-section b {
+  display: block;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.t20i-section small {
+  display: block;
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.t20i-section em,
+.t20i-loading {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
+}
+
 .tags {
   display: flex;
   gap: 7px;
@@ -1259,6 +1340,14 @@ tr.me td {
 
   .lot .name {
     font-size: clamp(24px, 8vw, 34px);
+  }
+
+  .t20i-panel {
+    grid-column: 1 / -1;
+  }
+
+  .t20i-grid {
+    gap: 6px;
   }
 
   .home-header {
@@ -1512,6 +1601,25 @@ tr.me td {
 }
 
 @media (max-width: 420px) {
+  .lot-player {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+
+  .lot-player-details {
+    width: 100%;
+  }
+
+  .lot-player-details .name,
+  .lot-player-details .tags {
+    text-align: center;
+    justify-content: center;
+  }
+
+  .t20i-grid {
+    grid-template-columns: 1fr;
+  }
+
   .teams {
     grid-template-columns: 1fr;
   }

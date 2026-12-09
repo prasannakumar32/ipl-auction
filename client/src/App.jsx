@@ -394,44 +394,103 @@ function useCountdown(endsAt, offset) {
 const playerPortraitCache = new Map();
 
 function PlayerPortrait({ player }) {
-  const [photo, setPhoto] = useState(() => playerPortraitCache.get(player.name) || player.imageUrl || '');
+  const [photo, setPhoto] = useState(() => playerPortraitCache.get(player.name) || '');
   const [loaded, setLoaded] = useState(false);
   const initials = player.name.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase();
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
     setLoaded(false);
-    setPhoto(playerPortraitCache.get(player.name) || player.imageUrl || '');
+    setPhoto(playerPortraitCache.get(player.name) || '');
 
     const cached = playerPortraitCache.get(player.name);
-    if (cached || !player.name) return;
+    if (cached) {
+      setPhoto(cached);
+      return () => { cancelled = true; controller.abort(); };
+    }
 
-    const controller = new AbortController();
-    const query = encodeURIComponent(`${player.name} cricket ${player.country === 'India' ? 'India' : player.country}`);
-    fetch(`https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${query}&gsrlimit=5&prop=pageimages&piprop=thumbnail&pithumbsize=500&pilimit=5`, {
-      signal: controller.signal,
-    })
+    fetch(`${SERVER}/api/player-profile?name=${encodeURIComponent(player.name)}`, { signal: controller.signal })
       .then(response => response.ok ? response.json() : null)
       .then(data => {
-        if (cancelled || !data?.query?.pages) return;
-        const page = Object.values(data.query.pages).find(item =>
-          item.thumbnail?.source && !/list of|category:/i.test(item.title)
-        );
-        if (page?.thumbnail?.source) {
-          playerPortraitCache.set(player.name, page.thumbnail.source);
-          setPhoto(page.thumbnail.source);
+        if (cancelled) return;
+        const image = data?.image;
+        if (typeof image === 'string' &&
+            /^https?:\/\//i.test(image) &&
+            !/default-player-logo/i.test(image)) {
+          playerPortraitCache.set(player.name, image);
+          setPhoto(image);
         }
       })
       .catch(() => {});
     return () => { cancelled = true; controller.abort(); };
-  }, [player.name, player.country, player.imageUrl]);
+  }, [player.name]);
 
   return (
     <div className={`player-portrait ${loaded ? 'loaded' : ''}`}>
       {photo ? (
-        <img src={photo} alt={player.name} onLoad={() => setLoaded(true)} onError={() => setPhoto('')} />
+        <img src={photo} alt={player.name} onLoad={() => setLoaded(true)} onError={() => {
+          playerPortraitCache.delete(player.name);
+          setPhoto('');
+        }} />
       ) : (
         <span aria-label={player.name}>{initials}</span>
+      )}
+    </div>
+  );
+}
+
+function T20IStats({ player }) {
+  const [profile, setProfile] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setProfile(null);
+    setLoading(true);
+    fetch(`${SERVER}/api/player-profile?name=${encodeURIComponent(player.name)}`, { signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => setProfile(data))
+      .catch(() => setProfile(null))
+      .finally(() => setLoading(false));
+    return () => controller.abort();
+  }, [player.name]);
+
+  const batting = profile?.batting;
+  const bowling = profile?.bowling;
+  return (
+    <div className="t20i-panel">
+      <div className="t20i-heading">
+        <span>T20I Records</span>
+        {profile?.profileUrl && <a href={profile.profileUrl} target="_blank" rel="noreferrer">Full profile ↗</a>}
+      </div>
+      {loading ? (
+        <div className="t20i-loading">Loading career records…</div>
+      ) : (
+        <div className="t20i-grid">
+          <div className="t20i-section">
+            <strong>Batting</strong>
+            {batting ? (
+              <>
+                <span><b>{batting.matches}</b><small>Matches</small></span>
+                <span><b>{batting.runs}</b><small>Runs</small></span>
+                <span><b>{batting.average}</b><small>Average</small></span>
+                <span><b>{batting.strikeRate}</b><small>SR</small></span>
+              </>
+            ) : <em>Not available</em>}
+          </div>
+          <div className="t20i-section">
+            <strong>Bowling</strong>
+            {bowling ? (
+              <>
+                <span><b>{bowling.wickets}</b><small>Wickets</small></span>
+                <span><b>{bowling.best}</b><small>BBI</small></span>
+                <span><b>{bowling.average}</b><small>Average</small></span>
+                <span><b>{bowling.economy}</b><small>Econ</small></span>
+              </>
+            ) : <em>Not available</em>}
+          </div>
+        </div>
       )}
     </div>
   );
@@ -500,6 +559,7 @@ function Auction({ room, myMember, teamsMeta, offset }) {
                     <span className={`tag ${c.player.capped ? 'cap' : ''}`}>{c.player.capped ? 'Capped' : 'Uncapped'}</span>
                     <span className="tag">Base {fmt(c.player.base)}</span>
                   </div>
+                  <T20IStats player={c.player} />
                 </div>
               </div>
               <div className="bidrow">

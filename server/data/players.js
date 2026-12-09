@@ -54,7 +54,6 @@ RAW.trim().split('\n').forEach((line, i) => {
     PLAYERS.push({
       id: PLAYERS.length + 1, name, country: cc ? CC[cc] : 'India', overseas: !!cc, role,
       setNo: i + 1, setCode: code, base: base ? +base : 30, capped,
-      imageUrl: `https://api.dicebear.com/9.x/initials/svg?seed=${encodeURIComponent(name)}&backgroundColor=17243a&fontFamily=Arial&fontWeight=800`,
     });
   });
 });
