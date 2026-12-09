@@ -103,6 +103,7 @@ export default function App() {
   if (!me || !room) return (
     <Home
       onEnter={enter}
+      teamCount={meta.teams.length}
       err={err}
       authError={authError}
       googleUser={googleUser}
@@ -135,7 +136,7 @@ export default function App() {
   );
 }
 
-function Home({ onEnter, err, authError, googleUser, authConfigured, onGoogleSignIn, onSignOut, onDismissNotification }) {
+function Home({ onEnter, teamCount, err, authError, googleUser, authConfigured, onGoogleSignIn, onSignOut, onDismissNotification }) {
   const [name, setName] = useState(localStorage.getItem('ipl_name') || '');
   const [code, setCode] = useState('');
   const [visibility, setVisibility] = useState('private');
@@ -198,7 +199,7 @@ function Home({ onEnter, err, authError, googleUser, authConfigured, onGoogleSig
           <h1>Build your squad.<br /><span>Own the auction.</span></h1>
           <p>Pick a franchise, challenge your friends and compete for every player. Unclaimed teams keep bidding with the auction bots.</p>
           <div className="hero-highlights">
-            <span><b>9</b> franchises</span><span><b>282</b> players</span><span><b>Live</b> multiplayer</span>
+            <span><b>{teamCount}</b> franchises</span><span><b>282</b> players</span><span><b>Live</b> multiplayer</span>
           </div>
         </div>
         <div className="hero-scorecard" aria-hidden="true">
