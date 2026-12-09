@@ -79,8 +79,8 @@ When an auction completes, its saved room and `sales` rows are deleted from Supa
 Google sign-in is optional; guests can still create and join rooms.
 
 1. In Supabase **Authentication → Providers → Google**, enable Google and add your Google OAuth client ID and secret. Use the callback URL shown by Supabase as the authorized redirect URI in Google Cloud.
-2. In Supabase **Authentication → URL Configuration**, set the app's site URL and allow the local origin (`http://localhost:5173`) and deployed Render origin.
-3. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `client/.env` locally and in the Render service environment. The anon key is intended for client use; never expose `SUPABASE_SERVICE_KEY` or the Google client secret.
+2. In Supabase **Authentication → URL Configuration**, set the app's site URL to `https://ipl-auction-zlbi.onrender.com` and allow that URL plus the local origin (`http://localhost:5173`) as redirect URLs.
+3. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `client/.env` locally and in the Render service environment, then redeploy so Vite includes them in the client build. The anon key is intended for client use; never expose `SUPABASE_SERVICE_KEY` or the Google client secret.
 
 The microphone is opt-in and only requests permission after a player presses **Enable mic**. Voice connects peers directly using WebRTC; users can mute or leave voice at any time. The **Join Discord** button uses the provided invite by default. To use a different invite, set `VITE_DISCORD_INVITE` in `client/.env` or the Render service environment before building the client.
 

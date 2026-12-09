@@ -109,6 +109,7 @@ export default function App() {
       authConfigured={!!supabase}
       onGoogleSignIn={signInWithGoogle}
       onSignOut={signOut}
+      onDismissNotification={() => { setErr(''); setAuthError(''); }}
     />
   );
 
@@ -134,7 +135,7 @@ export default function App() {
   );
 }
 
-function Home({ onEnter, err, authError, googleUser, authConfigured, onGoogleSignIn, onSignOut }) {
+function Home({ onEnter, err, authError, googleUser, authConfigured, onGoogleSignIn, onSignOut, onDismissNotification }) {
   const [name, setName] = useState(localStorage.getItem('ipl_name') || '');
   const [code, setCode] = useState('');
   const [visibility, setVisibility] = useState('private');
@@ -216,7 +217,11 @@ function Home({ onEnter, err, authError, googleUser, authConfigured, onGoogleSig
           ? <button className="btn ghost sm" onClick={onSignOut}>Sign out</button>
           : <button className="btn ghost" disabled={!authConfigured} onClick={onGoogleSignIn}>Continue with Google</button>}
       </section>
-      {!googleUser && !authConfigured && <p className="auth-note">Google sign-in is optional and can be enabled by the host. Guest play is ready.</p>}
+      {!googleUser && !authConfigured && (
+        <p className="auth-note" role="status">
+          Google sign-in is unavailable until <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> are set in Render and the client is rebuilt. Guest play is ready.
+        </p>
+      )}
       <section className="card identity-card">
         <label className="mut" htmlFor="player-name">Your player name{googleUser ? ' (optional)' : ''}</label>
         <input id="player-name" value={name} maxLength={20} onChange={e => setName(e.target.value)} placeholder="e.g. Prasanna" autoComplete="nickname" />
@@ -264,9 +269,47 @@ function Home({ onEnter, err, authError, googleUser, authConfigured, onGoogleSig
               : <div className="directory-empty"><span className="empty-icon">⌂</span><div><b>{connected ? 'No public rooms right now' : 'Reconnecting to the auction server'}</b><span>{connected ? 'Create one above or join with a private room code.' : 'Room actions will be available when the connection returns.'}</span></div></div>}
         </div>
       </section>
-      {authError && <div className="err">{authError}</div>}
-      {err && <div className="err">{err}</div>}
+      {(authError || err) && (
+        <NotificationDialog
+          title={authError ? 'Google sign-in failed' : err === 'Room not found' ? 'Room not found' : 'Unable to continue'}
+          message={authError || (err === 'Room not found' ? 'We could not find a room with that code. Check it with the host and try again.' : err)}
+          onClose={onDismissNotification}
+        />
+      )}
     </div>
+  );
+}
+
+function NotificationDialog({ title, message, onClose }) {
+  const dialogRef = useRef(null);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => {
+      if (dialog?.open) dialog.close();
+    };
+  }, []);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="notification-dialog"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="notification-title"
+      aria-describedby="notification-message"
+      onClose={onClose}
+      onClick={event => {
+        if (event.target === event.currentTarget) event.currentTarget.close();
+      }}
+    >
+      <div className="notification-content">
+        <span className="notification-icon" aria-hidden="true">!</span>
+        <h2 id="notification-title">{title}</h2>
+        <p id="notification-message">{message}</p>
+        <button className="btn gold" autoFocus onClick={() => dialogRef.current?.close()}>Got it</button>
+      </div>
+    </dialog>
   );
 }
 

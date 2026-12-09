@@ -804,6 +804,53 @@ input:focus {
   background: rgb(255 123 131 / 8%);
 }
 
+.notification-dialog {
+  width: min(440px, calc(100% - 32px));
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.notification-dialog::backdrop {
+  background: rgb(3 7 14 / 76%);
+  backdrop-filter: blur(4px);
+}
+
+.notification-content {
+  display: grid;
+  justify-items: center;
+  padding: 28px;
+  text-align: center;
+}
+
+.notification-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  margin-bottom: 12px;
+  place-items: center;
+  border: 1px solid rgb(255 123 131 / 30%);
+  border-radius: 50%;
+  color: var(--red);
+  background: rgb(255 123 131 / 10%);
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.notification-content h2 {
+  margin-bottom: 6px;
+  font-size: 20px;
+}
+
+.notification-content p {
+  margin-bottom: 20px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
 .code {
   color: var(--gold-bright);
   font-size: 34px;
