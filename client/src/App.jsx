@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 
-const SERVER = import.meta.env.VITE_SERVER_URL || 'http://localhost:4000';
+const SERVER = import.meta.env.VITE_SERVER_URL || (import.meta.env.DEV ? 'http://localhost:4000' : window.location.origin);
 const socket = io(SERVER);
 
 const clientId = (() => {

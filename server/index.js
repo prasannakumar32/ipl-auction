@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import http from 'http';
+import { fileURLToPath } from 'node:url';
 import { Server } from 'socket.io';
 import { createClient } from '@supabase/supabase-js';
 import { TEAMS } from './data/teams.js';
@@ -170,6 +171,8 @@ const app = express();
 app.use(cors({ origin: ORIGIN === '*' ? true : ORIGIN.split(',') }));
 app.get('/api/health', (_, res) => res.json({ ok: true, rooms: rooms.size, db: !!sb }));
 app.get('/api/meta', (_, res) => res.json({ teams: TEAMS.map(({ id, name, color, retained, purse, slots, os }) => ({ id, name, color, retained, purse, slots, os })), playerCount: PLAYERS.length }));
+const clientDist = fileURLToPath(new URL('../client/dist', import.meta.url));
+app.use(express.static(clientDist));
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: ORIGIN === '*' ? true : ORIGIN.split(',') } });
 

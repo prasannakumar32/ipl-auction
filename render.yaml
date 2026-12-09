@@ -2,9 +2,8 @@ services:
   - type: web
     name: ipl-auction-server
     runtime: node
-    rootDir: server
-    buildCommand: npm ci
-    startCommand: npm start
+    buildCommand: npm ci --prefix server && npm ci --prefix client && npm run build --prefix client
+    startCommand: npm start --prefix server
     healthCheckPath: /api/health
     envVars:
       - key: CLIENT_ORIGIN

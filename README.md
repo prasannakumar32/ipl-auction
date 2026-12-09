@@ -39,7 +39,7 @@ Open the Vite URL printed in the terminal (usually `http://localhost:5173`). The
 
 ## Production build
 
-Build and preview the client:
+Build and preview the client locally:
 
 ```powershell
 cd .\client
@@ -47,26 +47,26 @@ npm run build
 npm run preview
 ```
 
-Vite writes the production files to `client/dist`. Run the server in production with:
+Vite writes the production files to `client/dist`. The server serves those files from `/` when that build exists. Run the server in production with:
 
 ```powershell
 cd .\server
 npm start
 ```
 
-Set `VITE_SERVER_URL` when deploying the client and `CLIENT_ORIGIN` when deploying the server so they point to each other.
+When the client and server are deployed separately, set `VITE_SERVER_URL` for the client and `CLIENT_ORIGIN` for the server so they point to each other. When using the Render Blueprint below, both are served from the same origin.
 
 ## Deploy the server to Render
 
-This repository includes a [`render.yaml`](./render.yaml) Blueprint for the Node server. In Render, create a **Blueprint** from this repository and deploy the `ipl-auction-server` web service. The Blueprint sets the server root to `server`, installs from its lockfile with `npm ci`, starts with `npm start`, and uses `/api/health` for health checks.
+This repository includes a [`render.yaml`](./render.yaml) Blueprint for the app. In Render, create a **Blueprint** from this repository and deploy the `ipl-auction-server` web service. The Blueprint installs the server and client dependencies, builds the client, starts the server, and uses `/api/health` for health checks. The server serves the app at `/` as well as its API and Socket.IO endpoint.
 
-The default `CLIENT_ORIGIN` is `*` so a separately hosted client can connect. For production, set it to your client’s exact origin in the Render environment settings (for example, `https://your-auction-client.example.com`). If you configure the service manually instead, use:
+The default `CLIENT_ORIGIN` is `*`. For production, you can set it to your app’s exact origin in the Render environment settings. If you configure the service manually instead, use:
 
-- **Root Directory:** `server`
-- **Build Command:** `npm ci`
-- **Start Command:** `npm start`
+- **Root Directory:** leave blank (repository root)
+- **Build Command:** `npm ci --prefix server && npm ci --prefix client && npm run build --prefix client`
+- **Start Command:** `npm start --prefix server`
 
-Set `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` in Render only if you want Supabase persistence. Never add the service key to client-side environment variables.
+The client uses the same service origin for API and Socket.IO in production. To host the client separately, set `VITE_SERVER_URL` at build time to the server URL and set the server’s `CLIENT_ORIGIN` to the client’s origin. Set `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` in Render only if you want Supabase persistence. Never add the service key to client-side environment variables.
 
 ## Optional: Supabase persistence
 
