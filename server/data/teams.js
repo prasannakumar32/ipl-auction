@@ -13,3 +13,82 @@ export const TEAMS = [
   { id: 'GT', name: 'Gujarat Titans', color: '#4b6cb7', purse: 875, slots: 3, os: 2, retained: L('Shubman Gill, Sai Sudharsan, Rahul Tewatia, Kumar Kushagra, Anuj Rawat, Jos Buttler, Tom Banton, Glenn Phillips, Washington Sundar, R Sai Kishore, Manav Suthar, Rashid Khan, Jayant Yadav, Jason Holder, Kagiso Rabada, Mohammad Siraj, Prasidh Krishna, Gurnoor Brar, Ashok Sharma, Arshad Khan, Prithvi Raj Yarra, Nishant Sidhu, Harshal Patel') },
   { id: 'KKR', name: 'Kolkata Knight Riders', color: '#7b3fb5', purse: 4165, slots: 8, os: 3, retained: L('Cameron Green, Sunil Narine, Rinku Singh, Varun Chakravarthy, Harshit Rana, Finn Allen, Manish Pandey, Rovman Powell, Angkrish Raghuvanshi, Ramandeep Singh, Tim Seifert, Sarthak Ranjan, Anukul Roy, Vaibhav Arora, Saurabh Dubey, Karthik Tyagi, Prashant Solanki') },
 ];
+
+const retainedRoleNames = {
+  CSK: {
+    batsmen: L('Ruturaj Gaikwad, Sanju Samson, Ayush Mhatre, Urvil Patel, Dewald Brevis, Kartik Sharma, Sarfaraz Khan'),
+    bowlers: L('Rahul Chahar, Noor Ahmad, Shreyas Gopal, Anshul Kamboj, Mukesh Choudhary, Gurjapneet Singh, Akeal Hosein'),
+    allRounders: L('Shivam Dube, Ramakrishna Ghosh, Jamie Overton, Liam Livingstone, Jack Edwards'),
+  },
+  MI: {
+    batsmen: L('Rohit Sharma, Suryakumar Yadav, Tilak Varma, Naman Dhir, Ryan Rickelton, Sherfane Rutherford, Quinton de Kock'),
+    bowlers: L('Jasprit Bumrah, Ashwani Kumar, Raghu Sharma, Arshdeep Singh'),
+    allRounders: L('Corbin Bosch, Will Jacks, Shardul Thakur, Raj Bawa, Mitchell Santner'),
+  },
+  DC: {
+    batsmen: L('KL Rahul, Prithvi Shaw, Sameer Rizvi, Ashutosh Sharma, Tristan Stubbs, David Miller, Rishabh Pant'),
+    bowlers: L('Lungi Ngidi, Mukesh Kumar, Auqib Nabi, Madhav Tiwari, Tripurana Vijay, Kyle Jamieson, Zeeshan Ansari'),
+    allRounders: L('Axar Patel, Vipraj Nigam'),
+  },
+  LSG: {
+    batsmen: L('Nicholas Pooran, Josh Inglis, Mukul Choudhary, Akshat Raghuvanshi, Himmat Singh'),
+    bowlers: L('Digvesh Rathi, Prince Yadav, Mohsin Khan, Mayank Yadav, Akash Singh, Kuldeep Yadav'),
+    allRounders: L('Mitchell Marsh, Aiden Markram, Ayush Badoni, Abdul Samad, Shahbaz Ahmed, Arjun Tendulkar, Sam Curran'),
+  },
+  PBKS: {
+    batsmen: L('Shreyas Iyer, Priyansh Arya, Prabhsimran Singh, Vishnu Vinod, Harnoor Singh'),
+    bowlers: L('Xavier Bartlett, Ben Dwarshuis, Yash Thakur, Vyshak Vijaykumar, Yuzvendra Chahal'),
+    allRounders: L('Shashank Singh, Musheer Khan, Cooper Connolly, Marcus Stoinis, Azmatullah Omarzai, Marco Jansen, Suryansh Shedge, Harpreet Brar, Hardik Pandya'),
+  },
+  RR: {
+    batsmen: L('Yashasvi Jaiswal, Vaibhav Sooryavanshi, Dhruv Jurel, Shubham Dubey, Aman Rao, Lhuan Dre Pretorius'),
+    bowlers: L('Ravi Bishnoi, Yashraj Punja, Nandre Burger, Jofra Archer, Brijesh Sharma, Sandeep Sharma, Sushant Mishra, Mohammed Shami, M Siddharth'),
+    allRounders: L('Riyan Parag, Donovan Ferreira, Dasun Shanaka, Ravindra Jadeja'),
+  },
+  SRH: {
+    batsmen: L('Ishan Kishan, Salil Arora, Aniket Verma, R Smaran, Heinrich Klaasen'),
+    bowlers: L('Eshan Malinga, Praful Hinge, Sakib Hussain, Shivang Kumar, Krains Fuletra, T Natarajan, Khaleel Ahmed, Nathan Ellis'),
+    allRounders: L('Pat Cummins, Abhishek Sharma, Nitish Kumar Reddy, Brydon Carse, Harsh Dubey'),
+  },
+  RCB: {
+    batsmen: L('Rajat Patidar, Virat Kohli, Phil Salt, Devdutt Padikkal, Jitesh Sharma, Tim David, Jordan Cox'),
+    bowlers: L('Josh Hazlewood, Bhuvneshwar Kumar, Suyash Sharma, Abhinandan Singh, Rasikh Salam, Jacob Duffy, Vicky Ostwal, Yash Dayal'),
+    allRounders: L('Krunal Pandya, Romario Shepherd, Venkatesh Iyer, Kanishk Chouhan'),
+  },
+  GT: {
+    batsmen: L('Shubman Gill, Sai Sudharsan, Kumar Kushagra, Anuj Rawat, Jos Buttler, Tom Banton'),
+    bowlers: L('R Sai Kishore, Manav Suthar, Kagiso Rabada, Mohammad Siraj, Prasidh Krishna, Gurnoor Brar, Ashok Sharma, Prithvi Raj Yarra, Harshal Patel'),
+    allRounders: L('Rahul Tewatia, Glenn Phillips, Washington Sundar, Rashid Khan, Jayant Yadav, Jason Holder, Arshad Khan, Nishant Sidhu'),
+  },
+  KKR: {
+    batsmen: L('Rinku Singh, Finn Allen, Manish Pandey, Angkrish Raghuvanshi, Tim Seifert, Sarthak Ranjan'),
+    bowlers: L('Varun Chakravarthy, Harshit Rana, Vaibhav Arora, Saurabh Dubey, Karthik Tyagi, Prashant Solanki'),
+    allRounders: L('Cameron Green, Sunil Narine, Rovman Powell, Ramandeep Singh, Anukul Roy'),
+  },
+};
+
+const retainedRoles = [
+  ['Batsmen', 'batsmen'],
+  ['Bowlers', 'bowlers'],
+  ['All-rounders', 'allRounders'],
+];
+
+TEAMS.forEach(team => {
+  const groups = retainedRoleNames[team.id];
+  const roleByName = new Map();
+  for (const [label, key] of retainedRoles) {
+    for (const name of groups[key]) {
+      if (!team.retained.includes(name) || roleByName.has(name)) {
+        throw new Error(`Invalid retained role assignment for ${team.id}: ${name}`);
+      }
+      roleByName.set(name, label);
+    }
+  }
+  if (roleByName.size !== team.retained.length) {
+    throw new Error(`Retained role assignments are incomplete for ${team.id}`);
+  }
+  team.retainedGroups = retainedRoles.map(([label]) => ({
+    role: label,
+    players: team.retained.filter(name => roleByName.get(name) === label),
+  }));
+});

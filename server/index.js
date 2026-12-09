@@ -245,7 +245,7 @@ async function rehydrate() {
 const app = express();
 app.use(cors({ origin: ORIGIN === '*' ? true : ORIGIN.split(',') }));
 app.get('/api/health', (_, res) => res.json({ ok: true, rooms: rooms.size, db: !!sb }));
-app.get('/api/meta', (_, res) => res.json({ teams: TEAMS.map(({ id, name, color, retained, purse, slots, os }) => ({ id, name, color, retained, purse, slots, os })), playerCount: PLAYERS.length }));
+app.get('/api/meta', (_, res) => res.json({ teams: TEAMS.map(({ id, name, color, retained, retainedGroups, purse, slots, os }) => ({ id, name, color, retained, retainedGroups, purse, slots, os })), playerCount: PLAYERS.length }));
 
 const playerProfileCache = new Map();
 

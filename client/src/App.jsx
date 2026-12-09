@@ -329,6 +329,24 @@ function TeamCard({ t, team, mine, children }) {
   );
 }
 
+function RetainedPlayers({ groups }) {
+  const visibleGroups = (groups || []).filter(group => group.players.length > 0);
+  if (!visibleGroups.length) return <p className="mut">No retained players.</p>;
+
+  return (
+    <div className="retained-groups">
+      {visibleGroups.map(group => (
+        <section className="retained-group" key={group.role}>
+          <h4>{group.role}<span>{group.players.length}</span></h4>
+          <ul>
+            {group.players.map(name => <li key={name}>{name}</li>)}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
 function Lobby({ room, myMember, teamsMeta }) {
   const [msg, setMsg] = useState('');
   const [copied, setCopied] = useState(false);
@@ -652,8 +670,8 @@ function Auction({ room, myMember, teamsMeta, offset }) {
               <div><b>{teamsMeta[shown].name}</b> <span className="mut">· purse {fmt(shownTeam.purse)} · {shownTeam.slots} slots · {shownTeam.osLeft} overseas left</span></div>
               <div className="mut" style={{ marginTop: 6 }}>Bought in this auction ({shownTeam.bought.length})</div>
               {shownTeam.bought.length ? shownTeam.bought.map(b => <div key={b.id}><span className="good">{b.name}</span> {b.overseas ? '✈' : ''} <span className="mut">· {b.role}</span> — {fmt(b.price)}</div>) : <div className="mut">Nothing yet</div>}
-              <div className="mut" style={{ marginTop: 6 }}>Retained ({retained.length})</div>
-              <div className="mut">{retained.join(', ')}</div>
+              <div className="retained-title">Retained ({retained.length})</div>
+              <RetainedPlayers groups={teamsMeta[shown].retainedGroups} />
             </>
           ) : <div className="mut">Click a team on the right to view its squad.</div>)}
           {tab === 'log' && [...room.log].reverse().map((l, i) => <div key={i} className={l.sold ? 'good' : 'mut'}>{l.text}</div>)}
@@ -735,7 +753,7 @@ function Results({ room, teamsMeta, myMember }) {
           {myTeamMeta.retained?.length > 0 && (
             <>
               <h3 className="retained-heading">Retained players</h3>
-              <p className="mut">{myTeamMeta.retained.join(', ')}</p>
+              <RetainedPlayers groups={myTeamMeta.retainedGroups} />
             </>
           )}
           {exportError && <div className="err no-print">{exportError}</div>}
@@ -758,9 +776,11 @@ function Results({ room, teamsMeta, myMember }) {
 
 async function downloadSquadPng(team, teamMeta, ownerName) {
   if (!team || !teamMeta) throw new Error('Select a team before exporting its squad.');
-  const retained = teamMeta.retained || [];
+  const retained = (teamMeta.retainedGroups || []).flatMap(group =>
+    group.players.map(name => ({ name, role: group.role }))
+  );
   const players = [
-    ...retained.map(name => ({ name, detail: 'Retained player', price: '' })),
+    ...retained.map(player => ({ name: player.name, detail: `Retained · ${player.role}`, price: '' })),
     ...team.bought.map(player => ({
       name: player.name,
       detail: `${player.role}${player.overseas ? ' · Overseas' : ''}`,
