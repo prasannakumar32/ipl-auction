@@ -2,9 +2,15 @@ services:
   - type: web
     name: ipl-auction-server
     runtime: node
-    buildCommand: npm ci --prefix server && npm ci --prefix client && npm run build --prefix client
-    startCommand: npm start --prefix server
+    buildCommand: cd server && npm ci && cd ../client && npm ci && npm run build
+    startCommand: cd server && npm start
     healthCheckPath: /api/health
     envVars:
       - key: CLIENT_ORIGIN
         value: "*"
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_ANON_KEY
+        sync: false
+      - key: VITE_DISCORD_INVITE
+        sync: false

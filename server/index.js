@@ -41,7 +41,7 @@ function newRoom(code) {
   TEAMS.forEach(t => { teams[t.id] = { id: t.id, purse: t.purse, slots: t.slots, osLeft: t.os, retained: t.retained.length, bought: [], owner: null }; });
   return { code, status: 'lobby', phase: 'idle', teams, members: {}, queue: buildQueue(), cursor: 0, current: null, lastResult: null,
     sales: [], unsold: [], log: [], seed: rid(8), accel: false, breakUntil: 0, pausedAt: 0,
-    pendingWrites: [], cleanupPending: false, cleanupError: false, closing: false };
+    pendingWrites: [], cleanupPending: false, cleanupError: false, closing: false, voiceMembers: new Map() };
 }
 
 // ---------- bot brain ----------
@@ -293,6 +293,38 @@ io.on('connection', socket => {
       emitState(room);
       cb?.({ error: 'Could not delete the saved room data. Please try again.' });
     }
+  });
+
+  socket.on('voice:join', (_, cb) => {
+    const { room, m } = ctx();
+    if (!room || !m) return cb?.({ error: 'Join a room before using voice chat' });
+    const peers = [...room.voiceMembers.entries()]
+      .filter(([peerId]) => peerId !== socket.id)
+      .map(([peerId, peer]) => ({ peerId, name: peer.name }));
+    room.voiceMembers.set(socket.id, { name: m.name });
+    socket.to(room.code).emit('voice:peer-joined', { peerId: socket.id, name: m.name });
+    cb?.({ peers });
+  });
+
+  socket.on('voice:signal', ({ to, signal } = {}, cb) => {
+    const { room, m } = ctx();
+    if (!room || !m || !room.voiceMembers.has(socket.id)) return cb?.({ error: 'Join voice chat first' });
+    if (!room.voiceMembers.has(to)) return cb?.({ error: 'Friend is no longer in voice chat' });
+    io.to(to).emit('voice:signal', { from: socket.id, signal });
+    cb?.({});
+  });
+
+  socket.on('voice:leave', (_, cb) => {
+    const { room } = ctx();
+    if (!room) return cb?.({});
+    if (room.voiceMembers.delete(socket.id)) socket.to(room.code).emit('voice:peer-left', { peerId: socket.id });
+    cb?.({});
+  });
+
+  socket.on('disconnect', () => {
+    const { code } = socket.data || {};
+    const room = rooms.get(code);
+    if (room?.voiceMembers.delete(socket.id)) socket.to(code).emit('voice:peer-left', { peerId: socket.id });
   });
 });
 

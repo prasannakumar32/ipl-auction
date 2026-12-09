@@ -10,6 +10,7 @@ A multiplayer IPL auction simulator built with React, Vite, Express, and Socket.
 - Bid increments, squad/purse checks, and an automatic hammer when the timer expires.
 - One accelerated return round for unsold players.
 - Optional Supabase persistence for rooms and sale history.
+- Optional Google sign-in, in-room voice chat, and a Discord invite link.
 
 ## Run locally
 
@@ -63,12 +64,18 @@ This repository includes a [`render.yaml`](./render.yaml) Blueprint for the app.
 The default `CLIENT_ORIGIN` is `*`. For production, you can set it to your app’s exact origin in the Render environment settings. If you configure the service manually instead, use:
 
 - **Root Directory:** leave blank (repository root)
-- **Build Command:** `npm ci --prefix server && npm ci --prefix client && npm run build --prefix client`
-- **Start Command:** `npm start --prefix server`
+- **Build Command:** `cd server && npm ci && cd ../client && npm ci && npm run build`
+- **Start Command:** `cd server && npm start`
 
 The client uses the same service origin for API and Socket.IO in production. To host the client separately, set `VITE_SERVER_URL` at build time to the server URL and set the server’s `CLIENT_ORIGIN` to the client’s origin. Set `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` in Render only if you want Supabase persistence. Never add the service key to client-side environment variables.
 
 When an auction completes, its saved room and `sales` rows are deleted from Supabase; connected players can still view results until the host closes the room. The results page lets each player download their selected team's squad as a PNG or use the browser print dialog to save it as a PDF. The host can close the room at any time from the header; this ends the auction, removes the room from the server, and returns everyone to the home page. Export results before closing or refreshing.
+
+## Optional sign-in, voice, and Discord
+
+Google sign-in is optional; guests can still create and join rooms. For local development, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `client/.env`. Enable the Google provider in Supabase Authentication and add the app origins (for example, `http://localhost:5173` and your Render URL) to the allowed redirect URLs. Never put the Supabase service-role key in the client.
+
+The microphone is opt-in and only requests permission after a player presses **Enable mic**. Voice connects peers directly using WebRTC; users can mute or leave voice at any time. Set `VITE_DISCORD_INVITE` to a Discord invite URL to show the fallback **Join Discord** button. For Render, set the three `VITE_...` values in the service environment before building the client.
 
 ## Optional: Supabase persistence
 

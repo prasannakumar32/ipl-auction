@@ -220,6 +220,72 @@ input:focus {
   font-size: 16px;
 }
 
+.auth-row {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 18px 0 0;
+}
+
+.room-code-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.host-lobby-actions {
+  display: grid;
+  gap: 8px;
+  max-width: 300px;
+}
+
+.voice-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.voice-copy h3 {
+  margin-bottom: 4px;
+}
+
+.voice-copy p {
+  margin-bottom: 0;
+}
+
+.voice-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.voice-hint {
+  font-size: 12px;
+}
+
+.voice-person {
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.voice-audio {
+  display: none;
+}
+
+.voice-error {
+  flex-basis: 100%;
+}
+
 .home > .card {
   margin-top: 28px !important;
   text-align: left;
@@ -297,6 +363,12 @@ input:focus {
 
 .team:hover {
   transform: translateY(-2px);
+}
+
+@media (hover: none) {
+  .team:hover {
+    transform: none;
+  }
 }
 
 .team.mine {
@@ -569,6 +641,11 @@ table {
   font-size: 13px;
 }
 
+.table-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 th,
 td {
   padding: 9px 7px;
@@ -612,21 +689,75 @@ tr.me td {
 @media (max-width: 620px) {
   .wrap {
     width: min(100% - 22px, 1320px);
-    padding-top: 12px;
+    padding: 12px 0 24px;
   }
 
   .top {
     align-items: flex-start;
     margin-bottom: 15px;
+    padding-bottom: 12px;
   }
 
   .top > .row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     width: 100%;
+    gap: 8px;
+  }
+
+  .top > .row .pill {
+    justify-content: center;
+    min-width: 0;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .top > .row .pill b {
+    overflow-wrap: anywhere;
+  }
+
+  .top > .row .btn {
+    width: 100%;
+    min-height: 44px;
   }
 
   .card {
-    padding: 15px;
-    border-radius: 15px;
+    padding: 14px;
+    border-radius: 14px;
+  }
+
+  .voice-panel {
+    align-items: stretch;
+    margin-bottom: 12px;
+  }
+
+  .voice-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .voice-controls .btn {
+    min-height: 44px;
+    padding: 9px 8px;
+  }
+
+  .voice-hint {
+    grid-column: 1 / -1;
+    text-align: center;
+  }
+
+  .room-code-row .code {
+    font-size: 28px;
+  }
+
+  .host-lobby-actions {
+    width: 100%;
+    max-width: none;
+  }
+
+  .host-lobby-actions .btn {
+    min-height: 44px;
   }
 
   .grid2 {
@@ -646,6 +777,45 @@ tr.me td {
     gap: 10px;
   }
 
+  .layout {
+    gap: 12px;
+  }
+
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .tab {
+    min-height: 44px;
+    padding: 9px 5px;
+    font-size: 13px;
+  }
+
+  .table-scroll table {
+    min-width: 410px;
+  }
+
+  .squad-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .squad-actions .btn {
+    min-height: 44px;
+    padding: 9px 8px;
+  }
+
+  .squad-player {
+    align-items: flex-start;
+  }
+
+  .squad-player > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
   .timer {
     min-width: 60px;
     font-size: 36px;
@@ -655,6 +825,10 @@ tr.me td {
 @media (max-width: 420px) {
   .teams {
     grid-template-columns: 1fr;
+  }
+
+  .brand {
+    font-size: 18px;
   }
 
   .pill {

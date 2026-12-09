@@ -1,14 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { io } from 'socket.io-client';
-
-const SERVER = import.meta.env.VITE_SERVER_URL || (import.meta.env.DEV ? 'http://localhost:4000' : window.location.origin);
-const socket = io(SERVER);
-
-const clientId = (() => {
-  let v = localStorage.getItem('ipl_cid');
-  if (!v) { v = crypto.randomUUID(); localStorage.setItem('ipl_cid', v); }
-  return v;
-})();
+import { clientId, socket } from './socket.js';
+import VoiceChat from './VoiceChat.jsx';
+import { discordInvite, supabase } from './supabase.js';
 
 export const fmt = l => (l >= 100 ? `₹${+(l / 100).toFixed(2)} Cr` : `₹${l} L`);
 const incr = l => (l < 100 ? 5 : l < 200 ? 10 : l < 500 ? 20 : 25);
@@ -23,6 +16,21 @@ export default function App() {
   const [offset, setOffset] = useState(0);
   const [closingRoom, setClosingRoom] = useState(false);
   const [closeRoomError, setCloseRoomError] = useState('');
+  const [googleUser, setGoogleUser] = useState(null);
+  const [authError, setAuthError] = useState('');
+
+  useEffect(() => {
+    if (!supabase) return;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setGoogleUser(session?.user || null);
+      setAuthError('');
+    });
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (error) setAuthError(error.message);
+      setGoogleUser(data.session?.user || null);
+    }).catch(error => setAuthError(error.message));
+    return () => subscription.unsubscribe();
+  }, []);
 
   useEffect(() => {
     fetch(`${SERVER}/api/meta`).then(r => r.json()).then(setMeta).catch(() => setErr('Cannot reach the auction server. Is it running?'));
@@ -66,12 +74,43 @@ export default function App() {
       setClosingRoom(false);
     }
   };
+  const signInWithGoogle = async () => {
+    if (!supabase) return setAuthError('Google sign-in is not configured. Guest play is still available.');
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: window.location.origin },
+      });
+      if (error) setAuthError(error.message);
+    } catch (error) {
+      setAuthError(error.message);
+    }
+  };
+  const signOut = async () => {
+    if (!supabase) return;
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) setAuthError(error.message);
+    } catch (error) {
+      setAuthError(error.message);
+    }
+  };
 
   const myMember = room?.members.find(m => m.memberId === me?.memberId);
   const teamsMeta = useMemo(() => Object.fromEntries((meta?.teams || []).map(t => [t.id, t])), [meta]);
 
   if (!meta) return <div className="wrap"><div className="card">{err || 'Loading…'}</div></div>;
-  if (!me || !room) return <Home onEnter={enter} err={err} />;
+  if (!me || !room) return (
+    <Home
+      onEnter={enter}
+      err={err}
+      authError={authError}
+      googleUser={googleUser}
+      authConfigured={!!supabase}
+      onGoogleSignIn={signInWithGoogle}
+      onSignOut={signOut}
+    />
+  );
 
   const ctx = { room, me, myMember, teamsMeta, offset, leave, closeRoom, closingRoom };
   return (
@@ -86,6 +125,7 @@ export default function App() {
         </div>
       </div>
       {closeRoomError && <div className="err no-print">{closeRoomError}</div>}
+      {room.status !== 'done' && <VoiceChat discordInvite={discordInvite} />}
       {room.status === 'lobby' && <Lobby {...ctx} />}
       {(room.status === 'live' || room.status === 'paused') && <Auction {...ctx} />}
       {room.status === 'done' && <Results {...ctx} />}
@@ -93,34 +133,50 @@ export default function App() {
   );
 }
 
-function Home({ onEnter, err }) {
+function Home({ onEnter, err, authError, googleUser, authConfigured, onGoogleSignIn, onSignOut }) {
   const [name, setName] = useState(localStorage.getItem('ipl_name') || '');
   const [code, setCode] = useState('');
+  const profileName = googleUser?.user_metadata?.full_name || googleUser?.user_metadata?.name || googleUser?.email?.split('@')[0] || '';
+  useEffect(() => {
+    if (profileName) setName(current => current || profileName.slice(0, 20));
+  }, [profileName]);
   const go = async (kind) => {
-    localStorage.setItem('ipl_name', name);
-    const r = await emit(kind === 'create' ? 'room:create' : 'room:join', { name, code, clientId });
-    onEnter(r, name);
+    const roomName = name.trim() || profileName;
+    if (!roomName) return;
+    localStorage.setItem('ipl_name', roomName);
+    const r = await emit(kind === 'create' ? 'room:create' : 'room:join', { name: roomName, code, clientId });
+    onEnter(r, roomName);
   };
+  const canEnter = !!name.trim() || !!googleUser;
   return (
     <div className="wrap home">
       <h1>🏏 IPL 2027 Mock Auction</h1>
       <p>Real retentions, real purses, the real 282-player Goa auction pool. Play with friends — unclaimed teams are run by bots.</p>
+      <div className="auth-row">
+        {googleUser
+          ? <><span className="mut">Signed in as <b>{googleUser.email}</b></span><button className="btn ghost sm" onClick={onSignOut}>Sign out</button></>
+          : <>
+            <button className="btn ghost" disabled={!authConfigured} onClick={onGoogleSignIn}>Continue with Google</button>
+            {!authConfigured && <span className="mut">Configure Supabase Auth to enable it; guest play is available.</span>}
+          </>}
+      </div>
       <div className="card" style={{ marginTop: 22, textAlign: 'left' }}>
-        <label className="mut">Your name</label>
+        <label className="mut">Your name{googleUser ? ' (optional)' : ''}</label>
         <input value={name} maxLength={20} onChange={e => setName(e.target.value)} placeholder="e.g. Prasanna" />
       </div>
       <div className="grid2">
         <div className="card">
           <h3>Host a new auction</h3>
           <p className="mut">You get a room code to share with friends.</p>
-          <button className="btn gold" disabled={!name.trim()} onClick={() => go('create')}>Create room</button>
+          <button className="btn gold" disabled={!canEnter} onClick={() => go('create')}>Create room</button>
         </div>
         <div className="card">
           <h3>Join with a code</h3>
           <input value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder="ROOM CODE" maxLength={5} style={{ margin: '8px 0' }} />
-          <button className="btn" disabled={!name.trim() || code.length < 5} onClick={() => go('join')}>Join room</button>
+          <button className="btn" disabled={!canEnter || code.length < 5} onClick={() => go('join')}>Join room</button>
         </div>
       </div>
+      {authError && <div className="err">{authError}</div>}
       {err && <div className="err">{err}</div>}
     </div>
   );
@@ -143,8 +199,18 @@ function TeamCard({ t, team, mine, children }) {
 
 function Lobby({ room, myMember, teamsMeta }) {
   const [msg, setMsg] = useState('');
+  const [copied, setCopied] = useState(false);
   const pick = async id => { const r = await emit('team:pick', { teamId: id }); setMsg(r?.error || ''); };
   const start = async () => { const r = await emit('auction:start'); setMsg(r?.error || ''); };
+  const copyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(room.code);
+      setCopied(true);
+    } catch {
+      setMsg('Could not copy the room code. Please copy it manually.');
+    }
+  };
+  const canStart = Object.values(room.teams).some(team => team.owner);
   const owners = Object.fromEntries(room.members.map(m => [m.memberId, m.name]));
   return (
     <>
@@ -152,14 +218,20 @@ function Lobby({ room, myMember, teamsMeta }) {
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <div>
             <div className="mut">Share this code with your friends</div>
-            <div className="code">{room.code}</div>
+            <div className="room-code-row">
+              <div className="code">{room.code}</div>
+              <button className="btn ghost sm" onClick={copyCode}>{copied ? 'Copied' : 'Copy code'}</button>
+            </div>
           </div>
           <div style={{ minWidth: 220 }}>
             <div className="mut">Players in lobby ({room.members.length})</div>
             {room.members.map(m => <div key={m.memberId}>{m.name}{m.isHost ? ' 👑' : ''} <span className="mut">{m.teamId ? `· ${m.teamId}` : '· no team yet'}</span></div>)}
           </div>
           {myMember?.isHost
-            ? <button className="btn gold" onClick={start}>Start auction ▶</button>
+            ? <div className="host-lobby-actions">
+              <span className="mut">Wait for friends or start now. Unclaimed teams are bots.</span>
+              <button className="btn gold" disabled={!canStart} onClick={start}>Start auction ▶</button>
+            </div>
             : <span className="pill">Waiting for the host to start…</span>}
         </div>
         {msg && <div className="err">{msg}</div>}
@@ -291,17 +363,19 @@ function Auction({ room, myMember, teamsMeta, offset }) {
 
       <div className="card" style={{ alignSelf: 'start' }}>
         <h3 style={{ marginBottom: 8 }}>Franchises</h3>
-        <table>
-          <thead><tr><th>Team</th><th>Purse</th><th>Slots</th><th>OS</th></tr></thead>
-          <tbody>
-            {Object.values(room.teams).sort((a, b) => b.purse - a.purse).map(t => (
-              <tr key={t.id} className={t.id === myMember?.teamId ? 'me' : ''} onClick={() => { setViewTeam(t.id); setTab('mine'); }} style={{ cursor: 'pointer' }}>
-                <td><span className="dot" style={{ '--c': teamsMeta[t.id].color }} />{t.id} {t.owner ? '👤' : '🤖'}</td>
-                <td>{fmt(t.purse)}</td><td>{t.slots}</td><td>{t.osLeft}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="table-scroll">
+          <table>
+            <thead><tr><th>Team</th><th>Purse</th><th>Slots</th><th>OS</th></tr></thead>
+            <tbody>
+              {Object.values(room.teams).sort((a, b) => b.purse - a.purse).map(t => (
+                <tr key={t.id} className={t.id === myMember?.teamId ? 'me' : ''} onClick={() => { setViewTeam(t.id); setTab('mine'); }} style={{ cursor: 'pointer' }}>
+                  <td><span className="dot" style={{ '--c': teamsMeta[t.id].color }} />{t.id} {t.owner ? '👤' : '🤖'}</td>
+                  <td>{fmt(t.purse)}</td><td>{t.slots}</td><td>{t.osLeft}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         <div className="mut" style={{ marginTop: 10, fontSize: 12 }}>
           Bid steps: +5L under ₹1 Cr · +10L to ₹2 Cr · +20L to ₹5 Cr · +25L above. Timer resets to 10s on every bid.
         </div>
