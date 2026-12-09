@@ -7,6 +7,14 @@ create table if not exists players (
   id int primary key, name text not null, country text not null, role text not null,
   set_no int not null, set_code text not null, base_lakh int not null, capped boolean not null
 );
+create table if not exists player_profiles (
+  player_id int primary key references players(id) on delete cascade,
+  player_name text not null, country text not null,
+  image_url text, bio text, wikipedia_url text,
+  batting jsonb, bowling jsonb,
+  stats_source text not null, bio_source text not null,
+  source_updated_at timestamptz not null default now()
+);
 create table if not exists rooms (
   code text primary key, status text not null default 'lobby',
   state jsonb not null default '{}'::jsonb,
@@ -21,5 +29,6 @@ create index if not exists sales_room_idx on sales(room_code);
 -- The Node server uses the service-role key, so lock the tables from anon access:
 alter table teams enable row level security;
 alter table players enable row level security;
+alter table player_profiles enable row level security;
 alter table rooms enable row level security;
 alter table sales enable row level security;

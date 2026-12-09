@@ -394,7 +394,7 @@ function useCountdown(endsAt, offset) {
 const playerPortraitCache = new Map();
 
 function PlayerPortrait({ player }) {
-  const [photo, setPhoto] = useState(() => playerPortraitCache.get(player.name) || '');
+  const [photo, setPhoto] = useState(() => playerPortraitCache.get(player.id) || '');
   const [loaded, setLoaded] = useState(false);
   const initials = player.name.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase();
 
@@ -402,15 +402,15 @@ function PlayerPortrait({ player }) {
     let cancelled = false;
     const controller = new AbortController();
     setLoaded(false);
-    setPhoto(playerPortraitCache.get(player.name) || '');
+    setPhoto(playerPortraitCache.get(player.id) || '');
 
-    const cached = playerPortraitCache.get(player.name);
+    const cached = playerPortraitCache.get(player.id);
     if (cached) {
       setPhoto(cached);
       return () => { cancelled = true; controller.abort(); };
     }
 
-    fetch(`${SERVER}/api/player-profile?name=${encodeURIComponent(player.name)}`, { signal: controller.signal })
+    fetch(`${SERVER}/api/players/${player.id}/profile`, { signal: controller.signal })
       .then(response => response.ok ? response.json() : null)
       .then(data => {
         if (cancelled) return;
@@ -418,19 +418,19 @@ function PlayerPortrait({ player }) {
         if (typeof image === 'string' &&
             /^https?:\/\//i.test(image) &&
             !/default-player-logo/i.test(image)) {
-          playerPortraitCache.set(player.name, image);
+          playerPortraitCache.set(player.id, image);
           setPhoto(image);
         }
       })
       .catch(() => {});
     return () => { cancelled = true; controller.abort(); };
-  }, [player.name]);
+  }, [player.id]);
 
   return (
     <div className={`player-portrait ${loaded ? 'loaded' : ''}`}>
       {photo ? (
         <img src={photo} alt={player.name} onLoad={() => setLoaded(true)} onError={() => {
-          playerPortraitCache.delete(player.name);
+          playerPortraitCache.delete(player.id);
           setPhoto('');
         }} />
       ) : (
@@ -440,57 +440,70 @@ function PlayerPortrait({ player }) {
   );
 }
 
-function T20IStats({ player }) {
+function PlayerProfile({ player }) {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [profileError, setProfileError] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
     setProfile(null);
+    setProfileError('');
     setLoading(true);
-    fetch(`${SERVER}/api/player-profile?name=${encodeURIComponent(player.name)}`, { signal: controller.signal })
-      .then(response => response.ok ? response.json() : null)
+    fetch(`${SERVER}/api/players/${player.id}/profile`, { signal: controller.signal })
+      .then(async response => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Could not load the player profile');
+        return data;
+      })
       .then(data => setProfile(data))
-      .catch(() => setProfile(null))
+      .catch(error => {
+        if (error.name !== 'AbortError') setProfileError(error.message);
+      })
       .finally(() => setLoading(false));
     return () => controller.abort();
-  }, [player.name]);
+  }, [player.id]);
 
   const batting = profile?.batting;
   const bowling = profile?.bowling;
   return (
     <div className="t20i-panel">
       <div className="t20i-heading">
-        <span>T20I Records</span>
-        {profile?.profileUrl && <a href={profile.profileUrl} target="_blank" rel="noreferrer">Full profile ↗</a>}
+        <span>IPL Stats · Cricsheet</span>
+        {profile?.profileUrl && <a href={profile.profileUrl} target="_blank" rel="noreferrer">Wikipedia ↗</a>}
       </div>
       {loading ? (
-        <div className="t20i-loading">Loading career records…</div>
+        <div className="t20i-loading">Loading player profile…</div>
+      ) : profileError ? (
+        <div className="t20i-loading">{profileError}</div>
       ) : (
-        <div className="t20i-grid">
-          <div className="t20i-section">
-            <strong>Batting</strong>
-            {batting ? (
-              <>
-                <span><b>{batting.matches}</b><small>Matches</small></span>
-                <span><b>{batting.runs}</b><small>Runs</small></span>
-                <span><b>{batting.average}</b><small>Average</small></span>
-                <span><b>{batting.strikeRate}</b><small>SR</small></span>
-              </>
-            ) : <em>Not available</em>}
+        <>
+          {profile?.bio && <p className="mut" style={{ margin: '0 0 10px', lineHeight: 1.5 }}>{profile.bio}</p>}
+          <div className="t20i-grid">
+            <div className="t20i-section">
+              <strong>Batting</strong>
+              {batting ? (
+                <>
+                  <span><b>{batting.matches}</b><small>Matches</small></span>
+                  <span><b>{batting.runs}</b><small>Runs</small></span>
+                  <span><b>{batting.average}</b><small>Average</small></span>
+                  <span><b>{batting.strikeRate}</b><small>SR</small></span>
+                </>
+              ) : <em>Not available</em>}
+            </div>
+            <div className="t20i-section">
+              <strong>Bowling</strong>
+              {bowling ? (
+                <>
+                  <span><b>{bowling.wickets}</b><small>Wickets</small></span>
+                  <span><b>{bowling.best}</b><small>BBI</small></span>
+                  <span><b>{bowling.average}</b><small>Average</small></span>
+                  <span><b>{bowling.economy}</b><small>Econ</small></span>
+                </>
+              ) : <em>Not available</em>}
+            </div>
           </div>
-          <div className="t20i-section">
-            <strong>Bowling</strong>
-            {bowling ? (
-              <>
-                <span><b>{bowling.wickets}</b><small>Wickets</small></span>
-                <span><b>{bowling.best}</b><small>BBI</small></span>
-                <span><b>{bowling.average}</b><small>Average</small></span>
-                <span><b>{bowling.economy}</b><small>Econ</small></span>
-              </>
-            ) : <em>Not available</em>}
-          </div>
-        </div>
+        </>
       )}
     </div>
   );
@@ -518,7 +531,12 @@ function Auction({ room, myMember, teamsMeta, offset }) {
     : myTeam.purse - next < (myTeam.slots - 1) * MIN_PRICE ? 'Not enough purse to fill remaining squad slots' : '';
   const canBid = room.phase === 'lot' && room.status === 'live' && secs > 0 && !biddingOpensAt && !why;
   const bid = async () => { const r = await emit('bid'); setMsg(r?.error || ''); };
-  const host = async e => { await emit(e); };
+  const host = async e => { const r = await emit(e); setMsg(r?.error || ''); };
+  const passSet = async () => {
+    if (window.confirm(`Pass this player and the remaining players in ${c.player.setCode}? They can return in the accelerated round.`)) {
+      await host('auction:pass-set');
+    }
+  };
 
   // keyboard shortcut: space to bid
   const bidRef = useRef(); bidRef.current = { canBid, bid };
@@ -540,6 +558,12 @@ function Auction({ room, myMember, teamsMeta, offset }) {
             {room.paused && <span className="pill" style={{ color: 'var(--gold)' }}>⏸ PAUSED</span>}
             {isHost && (
               <div className="row">
+                {room.status === 'live' && c && room.phase === 'lot' && (
+                  <>
+                    <button className="btn ghost sm" disabled={!!c.bidder} onClick={() => host('auction:pass-player')}>Pass player</button>
+                    <button className="btn ghost sm" disabled={!!c.bidder} onClick={passSet}>Pass set</button>
+                  </>
+                )}
                 {room.status === 'live' ? <button className="btn ghost sm" onClick={() => host('auction:pause')}>Pause</button> : <button className="btn gold sm" onClick={() => host('auction:resume')}>Resume</button>}
               </div>
             )}
@@ -559,7 +583,7 @@ function Auction({ room, myMember, teamsMeta, offset }) {
                     <span className={`tag ${c.player.capped ? 'cap' : ''}`}>{c.player.capped ? 'Capped' : 'Uncapped'}</span>
                     <span className="tag">Base {fmt(c.player.base)}</span>
                   </div>
-                  <T20IStats player={c.player} />
+                  <PlayerProfile player={c.player} />
                 </div>
               </div>
               <div className="bidrow">
@@ -581,7 +605,9 @@ function Auction({ room, myMember, teamsMeta, offset }) {
             <div className={`banner ${room.lastResult.sold ? 'sold' : 'unsold'}`}>
               {room.lastResult.sold
                 ? `SOLD! ${room.lastResult.player.name} → ${teamsMeta[room.lastResult.teamId].name} for ${fmt(room.lastResult.price)}`
-                : `UNSOLD: ${room.lastResult.player.name}`}
+                : room.lastResult.passed
+                  ? `PASSED: ${room.lastResult.player.name}${room.lastResult.passedCount > 1 ? ` · ${room.lastResult.passedCount} players from ${room.lastResult.player.setCode}` : ''}`
+                  : `UNSOLD: ${room.lastResult.player.name}`}
             </div>
           )}
         </div>

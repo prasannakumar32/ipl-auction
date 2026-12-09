@@ -9,8 +9,9 @@ A multiplayer IPL auction simulator built with React, Vite, Express, and Socket.
 - Ten franchises with their configured purse, slots, and overseas-player limits.
 - Automated bidding for unclaimed teams.
 - Bid increments, squad/purse checks, and an automatic hammer when the timer expires.
+- Host-only controls to pass the current player or the remaining players in their set.
 - One accelerated return round for unsold players.
-- Optional Supabase persistence for rooms and sale history.
+- Optional Supabase persistence for rooms, sale history, and pre-fetched player profiles.
 - Optional Google sign-in, in-room voice chat, and a Discord invite link.
 
 When creating a room, choose **Public** to let friends discover and join it from the home screen, or **Private** to share its code directly. Public rooms stop appearing in the browser once the host starts the auction.
@@ -86,15 +87,19 @@ The microphone is opt-in and only requests permission after a player presses **E
 
 ## Optional: Supabase persistence
 
-1. Create a Supabase project and run [`supabase/schema.sql`](./supabase/schema.sql) in its SQL Editor.
+1. Create a Supabase project and run [`supabase/schema.sql`](./supabase/schema.sql) in its SQL Editor. For an existing project, run it again to add the `player_profiles` table.
 2. Copy `server/.env.example` to `server/.env` and set `SUPABASE_URL` and `SUPABASE_SERVICE_KEY`. Keep the service key on the server; never expose it to the client.
-3. From `server`, run `npm run seed` once to upload the team and player data.
+3. From `server`, run `npm run seed` to upload the team and player data.
+4. Run `npm run prefetch:profiles` once to download Cricsheet IPL match data, calculate IPL batting/bowling statistics, fetch Wikipedia profile photos and biographies, and cache them in `player_profiles`.
+
+The server reads profiles from Supabase through `/api/players/:id/profile`; requests do not scrape or recalculate external data. Re-run the prefetch command only when you want to refresh the cached profile data, then restart the server to clear its in-memory profile cache. The profile table stores Wikipedia image URLs and article links, while the actual images remain hosted by Wikimedia.
 
 ## Project structure
 
 - `client/src/App.jsx` — lobby, auction, squads, and results.
 - `client/src/styles.css` — responsive visual styling.
 - `server/index.js` — room events, bidding rules, bot logic, timer, and persistence.
+- `server/scripts/prefetch-player-profiles.js` — one-time Cricsheet IPL stats and Wikipedia profile import.
 - `server/data/teams.js` — franchise purse, slots, overseas allowance, and retained players.
 - `server/data/players.js` — auction pool organized by set.
 - `supabase/schema.sql` — optional persistence schema.
