@@ -82,7 +82,7 @@ Google sign-in is optional; guests can still create and join rooms.
 2. In Supabase **Authentication → URL Configuration**, set the app's site URL and allow the local origin (`http://localhost:5173`) and deployed Render origin.
 3. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `client/.env` locally and in the Render service environment. The anon key is intended for client use; never expose `SUPABASE_SERVICE_KEY` or the Google client secret.
 
-The microphone is opt-in and only requests permission after a player presses **Enable mic**. Voice connects peers directly using WebRTC; users can mute or leave voice at any time. Set `VITE_DISCORD_INVITE` to a Discord invite URL to show the fallback **Join Discord** button. For Render, set the three `VITE_...` values in the service environment before building the client.
+The microphone is opt-in and only requests permission after a player presses **Enable mic**. Voice connects peers directly using WebRTC; users can mute or leave voice at any time. The **Join Discord** button uses the provided invite by default. To use a different invite, set `VITE_DISCORD_INVITE` in `client/.env` or the Render service environment before building the client.
 
 ## Optional: Supabase persistence
 
