@@ -1,0 +1,235 @@
+import 'dotenv/config';
+import express from 'express';
+import cors from 'cors';
+import http from 'http';
+import { Server } from 'socket.io';
+import { createClient } from '@supabase/supabase-js';
+import { TEAMS } from './data/teams.js';
+import { PLAYERS } from './data/players.js';
+
+const PORT = process.env.PORT || 4000;
+const ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
+const sb = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY
+  ? createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY) : null;
+if (!sb) console.warn('⚠ Supabase env missing – rooms will not be persisted.');
+
+const LOT_SECS = 20, BID_RESET_SECS = 10, BREAK_MS = 3500, MIN_PRICE = 30;
+const rooms = new Map();
+const byId = new Map(PLAYERS.map(p => [p.id, p]));
+
+// ---------- helpers ----------
+const inc = l => (l < 100 ? 5 : l < 200 ? 10 : l < 500 ? 20 : 25); // lakh
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const rid = (n = 6) => Array.from({ length: n }, () => 'abcdefghjkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 31)]).join('');
+function rnd(str) { // deterministic 0..1 hash
+  let h = 1779033703 ^ str.length;
+  for (let i = 0; i < str.length; i++) { h = Math.imul(h ^ str.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19); }
+  h = Math.imul(h ^ (h >>> 16), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909);
+  return ((h ^= h >>> 16) >>> 0) / 4294967296;
+}
+const nextAmount = c => (c.bidder ? c.bid + inc(c.bid) : c.player.base);
+
+function buildQueue() {
+  const sets = new Map();
+  PLAYERS.forEach(p => { if (!sets.has(p.setNo)) sets.set(p.setNo, []); sets.get(p.setNo).push(p.id); });
+  return [...sets.keys()].sort((a, b) => a - b).flatMap(k => shuffle(sets.get(k)));
+}
+
+function newRoom(code) {
+  const teams = {};
+  TEAMS.forEach(t => { teams[t.id] = { id: t.id, purse: t.purse, slots: t.slots, osLeft: t.os, retained: t.retained.length, bought: [], owner: null }; });
+  return { code, status: 'lobby', phase: 'idle', teams, members: {}, queue: buildQueue(), cursor: 0, current: null, lastResult: null,
+    sales: [], unsold: [], log: [], seed: rid(8), accel: false, breakUntil: 0, pausedAt: 0 };
+}
+
+// ---------- bot brain ----------
+function worth(room, p) { // what the "market" thinks the player is worth, in lakh
+  const r = rnd(room.seed + 'w' + p.id), b = p.base;
+  if (b >= 200) return 300 + r * 900;
+  if (b >= 150) return 200 + r * 400;
+  if (b >= 100) return 120 + r * 330;
+  if (b >= 75) return 75 + r * 200;
+  if (b >= 40) return 40 + r * 110;
+  return r > 0.96 ? 150 + (r - 0.96) * 7500 : 30 + r * 60; // rare uncapped breakout
+}
+const strictOk = (t, p, amt) => t.slots > 0 && (!p.overseas || t.osLeft > 0) && t.purse - amt >= (t.slots - 1) * MIN_PRICE;
+const looseOk = (t, p, amt) => t.slots > 0 && (!p.overseas || t.osLeft > 0) && t.purse >= amt;
+const botMax = (room, t, p) => Math.min(worth(room, p) * (0.55 + rnd(room.seed + p.id + t.id) * 0.8), t.purse - (t.slots - 1) * MIN_PRICE);
+
+function botBids(room, now) {
+  const c = room.current;
+  if (now < c.openAt) return;
+  const amt = nextAmount(c);
+  const cands = Object.values(room.teams).filter(t => !t.owner && t.id !== c.bidder && strictOk(t, c.player, amt) && amt <= botMax(room, t, c.player));
+  if (cands.length && Math.random() < 0.45) placeBid(room, cands[Math.floor(Math.random() * cands.length)].id);
+}
+
+// ---------- auction engine ----------
+function placeBid(room, teamId, human = false) {
+  const c = room.current, t = room.teams[teamId], now = Date.now();
+  if (room.status !== 'live' || room.phase !== 'lot' || !t || c.bidder === teamId) return 'Cannot bid now';
+  const amt = nextAmount(c);
+  if (!(human ? looseOk : strictOk)(t, c.player, amt)) return t.slots <= 0 ? 'Squad full' : (c.player.overseas && t.osLeft <= 0) ? 'No overseas slots left' : 'Not enough purse';
+  c.bid = amt; c.bidder = teamId;
+  c.endsAt = Math.max(c.endsAt, now + BID_RESET_SECS * 1000);
+  c.openAt = now + 1200;
+  emitState(room);
+  return null;
+}
+
+function nextLot(room) {
+  const unsoldNow = room.unsold;
+  if (room.cursor >= room.queue.length) {
+    if (!room.accel && unsoldNow.length && Object.values(room.teams).some(t => t.slots > 0)) {
+      room.accel = true; room.queue.push(...shuffle([...unsoldNow])); room.unsold = [];
+      room.log.push({ t: Date.now(), text: '⚡ Accelerated round: unsold players are back in!' });
+    } else return finish(room);
+  }
+  if (Object.values(room.teams).every(t => t.slots <= 0)) return finish(room);
+  const p = byId.get(room.queue[room.cursor++]);
+  room.current = { player: p, bid: null, bidder: null, endsAt: Date.now() + LOT_SECS * 1000, openAt: Date.now() + 1500, lotNo: room.cursor };
+  room.phase = 'lot';
+  emitState(room);
+}
+
+function closeLot(room) {
+  const c = room.current, p = c.player;
+  if (c.bidder) {
+    const t = room.teams[c.bidder];
+    t.purse -= c.bid; t.slots -= 1; if (p.overseas) t.osLeft -= 1;
+    t.bought.push({ id: p.id, name: p.name, price: c.bid, role: p.role, overseas: p.overseas });
+    room.sales.push({ lotNo: c.lotNo, playerId: p.id, teamId: c.bidder, price: c.bid });
+    room.lastResult = { sold: true, player: p, teamId: c.bidder, price: c.bid };
+    room.log.push({ t: Date.now(), text: `SOLD: ${p.name} → ${c.bidder} for ${c.bid} L`, sold: true });
+    if (sb) sb.from('sales').insert({ room_code: room.code, lot_no: c.lotNo, player_id: p.id, player_name: p.name, team_id: c.bidder, price_lakh: c.bid }).then(r => r.error && console.error(r.error.message));
+  } else {
+    room.unsold.push(p.id);
+    room.lastResult = { sold: false, player: p };
+    room.log.push({ t: Date.now(), text: `UNSOLD: ${p.name}` });
+  }
+  room.log = room.log.slice(-60);
+  room.phase = 'break'; room.breakUntil = Date.now() + BREAK_MS;
+  persist(room); emitState(room);
+}
+
+function finish(room) { room.status = 'done'; room.phase = 'done'; room.current = null; persist(room); emitState(room); }
+
+setInterval(() => {
+  const now = Date.now();
+  for (const room of rooms.values()) {
+    if (room.status !== 'live') continue;
+    if (room.phase === 'break') { if (now >= room.breakUntil) nextLot(room); }
+    else if (room.phase === 'lot') { botBids(room, now); if (now >= room.current.endsAt) closeLot(room); }
+  }
+}, 500);
+
+// ---------- views & persistence ----------
+function view(room) {
+  const upcoming = room.queue.slice(room.cursor, room.cursor + 6).map(id => { const p = byId.get(id); return { id, name: p.name, base: p.base, role: p.role, overseas: p.overseas }; });
+  return {
+    code: room.code, status: room.status, phase: room.phase, serverNow: Date.now(), teams: room.teams,
+    members: Object.values(room.members).map(m => ({ memberId: m.memberId, name: m.name, teamId: m.teamId, isHost: m.isHost })),
+    current: room.current, lastResult: room.lastResult, log: room.log.slice(-25), upcoming,
+    progress: { done: room.cursor, total: room.queue.length, accel: room.accel }, paused: !!room.pausedAt,
+  };
+}
+const emitState = room => io.to(room.code).emit('state', view(room));
+
+async function persist(room) {
+  if (!sb) return;
+  const state = { teams: room.teams, members: room.members, queue: room.queue, cursor: room.phase === 'lot' ? room.cursor - 1 : room.cursor, sales: room.sales, unsold: room.unsold, log: room.log, seed: room.seed, accel: room.accel };
+  const { error } = await sb.from('rooms').upsert({ code: room.code, status: room.status === 'live' ? 'paused' : room.status, state, updated_at: new Date().toISOString() });
+  if (error) console.error('persist:', error.message);
+}
+
+async function rehydrate() {
+  if (!sb) return;
+  const { data, error } = await sb.from('rooms').select('*').neq('status', 'done').gte('updated_at', new Date(Date.now() - 48 * 3600e3).toISOString());
+  if (error) return console.error('rehydrate:', error.message);
+  for (const row of data || []) {
+    const s = row.state; if (!s.teams) continue;
+    const room = { ...newRoom(row.code), ...s, code: row.code, status: row.status === 'lobby' ? 'lobby' : 'paused', phase: row.status === 'lobby' ? 'idle' : 'break', breakUntil: 0, pausedAt: row.status === 'lobby' ? 0 : Date.now(), current: null, lastResult: null };
+    rooms.set(row.code, room);
+  }
+  console.log(`Restored ${rooms.size} room(s) from Supabase`);
+}
+
+// ---------- http + sockets ----------
+const app = express();
+app.use(cors({ origin: ORIGIN === '*' ? true : ORIGIN.split(',') }));
+app.get('/api/health', (_, res) => res.json({ ok: true, rooms: rooms.size, db: !!sb }));
+app.get('/api/meta', (_, res) => res.json({ teams: TEAMS.map(({ id, name, color, retained, purse, slots, os }) => ({ id, name, color, retained, purse, slots, os })), playerCount: PLAYERS.length }));
+const server = http.createServer(app);
+const io = new Server(server, { cors: { origin: ORIGIN === '*' ? true : ORIGIN.split(',') } });
+
+function member(room, clientId) { return room.members[clientId]; }
+
+io.on('connection', socket => {
+  const enter = (room, clientId, name, isHost, cb) => {
+    let m = member(room, clientId);
+    if (!m) m = room.members[clientId] = { memberId: rid(6), name: String(name).slice(0, 20), teamId: null, isHost };
+    else m.name = String(name).slice(0, 20) || m.name;
+    socket.join(room.code); socket.data = { code: room.code, clientId };
+    cb?.({ code: room.code, memberId: m.memberId }); persist(room); emitState(room);
+  };
+
+  socket.on('room:create', ({ name, clientId }, cb) => {
+    if (!name?.trim() || !clientId) return cb?.({ error: 'Enter your name' });
+    let code; do code = rid(5).toUpperCase(); while (rooms.has(code));
+    const room = newRoom(code); rooms.set(code, room); enter(room, clientId, name.trim(), true, cb);
+  });
+
+  socket.on('room:join', ({ code, name, clientId }, cb) => {
+    const room = rooms.get(String(code || '').toUpperCase());
+    if (!room) return cb?.({ error: 'Room not found' });
+    if (!member(room, clientId) && !name?.trim()) return cb?.({ error: 'Enter your name' });
+    if (!member(room, clientId) && room.status === 'done') return cb?.({ error: 'Auction already finished' });
+    enter(room, clientId, name?.trim() || member(room, clientId)?.name, false, cb);
+  });
+
+  const ctx = () => { const { code, clientId } = socket.data || {}; const room = rooms.get(code); return room ? { room, m: member(room, clientId) } : {}; };
+
+  socket.on('team:pick', ({ teamId }, cb) => {
+    const { room, m } = ctx(); if (!m) return;
+    if (room.status !== 'lobby') return cb?.({ error: 'Auction already started' });
+    if (teamId) {
+      const t = room.teams[teamId]; if (!t) return;
+      if (t.owner && t.owner !== m.memberId) return cb?.({ error: 'Team already taken' });
+    }
+    Object.values(room.teams).forEach(t => { if (t.owner === m.memberId) t.owner = null; });
+    m.teamId = teamId || null; if (teamId) room.teams[teamId].owner = m.memberId;
+    persist(room); emitState(room); cb?.({});
+  });
+
+  socket.on('auction:start', (_, cb) => {
+    const { room, m } = ctx(); if (!m?.isHost) return cb?.({ error: 'Only host can start' });
+    if (room.status !== 'lobby') return;
+    if (!Object.values(room.teams).some(t => t.owner)) return cb?.({ error: 'Pick at least one team to play (others become bots)' });
+    room.status = 'live'; room.log.push({ t: Date.now(), text: '🔨 Auction started! Unclaimed teams are played by bots.' });
+    nextLot(room); persist(room); cb?.({});
+  });
+
+  socket.on('auction:pause', (_, cb) => {
+    const { room, m } = ctx(); if (!m?.isHost || room.status !== 'live') return;
+    room.status = 'paused'; room.pausedAt = Date.now(); persist(room); emitState(room); cb?.({});
+  });
+  socket.on('auction:resume', (_, cb) => {
+    const { room, m } = ctx(); if (!m?.isHost || room.status !== 'paused') return;
+    const d = Date.now() - room.pausedAt; room.pausedAt = 0; room.status = 'live';
+    if (room.current && room.phase === 'lot') { room.current.endsAt += d; room.current.openAt += d; }
+    else if (room.phase === 'break') room.breakUntil = Date.now() + 1500;
+    emitState(room); cb?.({});
+  });
+  socket.on('auction:skip', (_, cb) => { // host: force-close the current lot right now
+    const { room, m } = ctx(); if (!m?.isHost || room.status !== 'live' || room.phase !== 'lot') return;
+    closeLot(room); cb?.({});
+  });
+
+  socket.on('bid', (_, cb) => {
+    const { room, m } = ctx(); if (!m?.teamId) return cb?.({ error: 'Pick a team first' });
+    cb?.({ error: placeBid(room, m.teamId, true) });
+  });
+});
+
+await rehydrate();
+server.listen(PORT, () => console.log(`IPL auction server on :${PORT}`));

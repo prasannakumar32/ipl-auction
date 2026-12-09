@@ -1,0 +1,41 @@
+:root{--bg:#0b1020;--card:#141b34;--card2:#1b2447;--line:#2a3566;--txt:#e9edff;--mut:#8f9bc9;--gold:#ffc83d;--green:#2ecc71;--red:#ff5d6c;--blue:#4c8dff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1200px 600px at 70% -10%,#1c2a63 0,var(--bg) 60%);color:var(--txt);font:15px/1.4 system-ui,Segoe UI,Roboto,sans-serif;min-height:100vh}
+button,input{font:inherit}h1,h2,h3{margin:0}
+.wrap{max-width:1250px;margin:0 auto;padding:16px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.brand{font-weight:800;font-size:20px;letter-spacing:.3px}.brand span{color:var(--gold)}
+.pill{background:var(--card2);border:1px solid var(--line);padding:4px 10px;border-radius:999px;color:var(--mut);font-size:13px}
+.pill b{color:var(--txt)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.btn{background:var(--blue);color:#fff;border:0;border-radius:10px;padding:10px 16px;font-weight:700;cursor:pointer}
+.btn:hover{filter:brightness(1.1)}.btn:disabled{opacity:.4;cursor:not-allowed;filter:none}
+.btn.gold{background:var(--gold);color:#201800}.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--txt)}.btn.red{background:var(--red)}.btn.sm{padding:6px 10px;font-size:13px}
+input{background:#0e1430;border:1px solid var(--line);color:var(--txt);border-radius:10px;padding:10px 12px;width:100%}
+.home{max-width:760px;margin:6vh auto;text-align:center}.home h1{font-size:40px;margin-bottom:6px}.home p{color:var(--mut)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:22px;text-align:left}
+@media(max-width:700px){.grid2{grid-template-columns:1fr}}
+.err{color:var(--red);margin-top:10px}
+.code{font-size:30px;letter-spacing:6px;font-weight:800;color:var(--gold)}
+.teams{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin-top:14px}
+.team{border-left:6px solid var(--c);background:var(--card);border-radius:12px;padding:12px;border-top:1px solid var(--line);border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.team.mine{outline:2px solid var(--gold)}.team h3{font-size:15px}.team small{color:var(--mut)}
+.stats{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0;font-size:13px;color:var(--mut)}.stats b{color:var(--txt)}
+.layout{display:grid;grid-template-columns:1.6fr 1fr;gap:14px}
+@media(max-width:980px){.layout{grid-template-columns:1fr}}
+.lot .name{font-size:32px;font-weight:800;line-height:1.1}
+.tags{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.tag{background:var(--card2);border:1px solid var(--line);padding:3px 9px;border-radius:8px;font-size:12px;color:var(--mut)}
+.tag.os{color:#ffd27a;border-color:#6b5420}.tag.cap{color:#8fe3b0;border-color:#1f6b45}
+.bidrow{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:16px;flex-wrap:wrap}
+.price{font-size:44px;font-weight:900;color:var(--gold)}.timer{font-size:40px;font-weight:900;font-variant-numeric:tabular-nums}.timer.low{color:var(--red)}
+.holder{padding:6px 12px;border-radius:10px;font-weight:700;color:#111;background:var(--c,#555)}
+.bigbid{width:100%;margin-top:14px;font-size:20px;padding:16px}
+.banner{margin-top:12px;padding:12px;border-radius:12px;font-weight:800;text-align:center;font-size:18px}
+.banner.sold{background:#12392a;color:#6df0a5;border:1px solid #1f6b45}.banner.unsold{background:#3b1a22;color:#ff8d99;border:1px solid #7a2c3a}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:6px;border-bottom:1px solid var(--line)}th{color:var(--mut);font-weight:600}
+tr.me td{background:#232c55}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c);margin-right:6px}
+.tabs{display:flex;gap:6px;margin:14px 0 8px;flex-wrap:wrap}.tab{background:transparent;border:1px solid var(--line);color:var(--mut);padding:6px 12px;border-radius:999px;cursor:pointer}.tab.on{background:var(--card2);color:var(--txt);border-color:var(--gold)}
+.list{max-height:280px;overflow:auto;font-size:13px}.list div{padding:5px 0;border-bottom:1px dashed var(--line)}
+.good{color:#6df0a5}.mut{color:var(--mut)}
+.bar{height:6px;background:var(--card2);border-radius:99px;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;background:var(--gold)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}

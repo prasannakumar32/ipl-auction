@@ -1,0 +1,10 @@
+import 'dotenv/config';
+import { createClient } from '@supabase/supabase-js';
+import { TEAMS } from '../data/teams.js';
+import { PLAYERS } from '../data/players.js';
+const sb = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
+const t = await sb.from('teams').upsert(TEAMS.map(x => ({ id: x.id, name: x.name, purse_lakh: x.purse, auction_slots: x.slots, overseas_slots: x.os, retained: x.retained })));
+if (t.error) throw t.error;
+const p = await sb.from('players').upsert(PLAYERS.map(x => ({ id: x.id, name: x.name, country: x.country, role: x.role, set_no: x.setNo, set_code: x.setCode, base_lakh: x.base, capped: x.capped })));
+if (p.error) throw p.error;
+console.log(`Seeded ${TEAMS.length} teams and ${PLAYERS.length} players`);
