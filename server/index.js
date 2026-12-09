@@ -36,10 +36,10 @@ function buildQueue() {
   return [...sets.keys()].sort((a, b) => a - b).flatMap(k => shuffle(sets.get(k)));
 }
 
-function newRoom(code) {
+function newRoom(code, visibility = 'private') {
   const teams = {};
   TEAMS.forEach(t => { teams[t.id] = { id: t.id, purse: t.purse, slots: t.slots, osLeft: t.os, retained: t.retained.length, bought: [], owner: null }; });
-  return { code, status: 'lobby', phase: 'idle', teams, members: {}, queue: buildQueue(), cursor: 0, current: null, lastResult: null,
+  return { code, visibility, status: 'lobby', phase: 'idle', teams, members: {}, queue: buildQueue(), cursor: 0, current: null, lastResult: null,
     sales: [], unsold: [], log: [], seed: rid(8), accel: false, breakUntil: 0, pausedAt: 0,
     pendingWrites: [], cleanupPending: false, cleanupError: false, closing: false, voiceMembers: new Map() };
 }
@@ -152,14 +152,28 @@ setInterval(() => {
 function view(room) {
   const upcoming = room.queue.slice(room.cursor, room.cursor + 6).map(id => { const p = byId.get(id); return { id, name: p.name, base: p.base, role: p.role, overseas: p.overseas }; });
   return {
-    code: room.code, status: room.status, phase: room.phase, serverNow: Date.now(), teams: room.teams,
+    code: room.code, visibility: room.visibility, status: room.status, phase: room.phase, serverNow: Date.now(), teams: room.teams,
     members: Object.values(room.members).map(m => ({ memberId: m.memberId, name: m.name, teamId: m.teamId, isHost: m.isHost })),
     current: room.current, lastResult: room.lastResult, log: room.log.slice(-25), upcoming,
     progress: { done: room.cursor, total: room.queue.length, accel: room.accel }, paused: !!room.pausedAt,
     cleanupPending: room.cleanupPending, cleanupError: room.cleanupError,
   };
 }
-const emitState = room => io.to(room.code).emit('state', view(room));
+function publicRoomList() {
+  return [...rooms.values()]
+    .filter(room => room.visibility === 'public' && room.status === 'lobby' && !room.closing)
+    .map(room => ({
+      code: room.code,
+      hostName: Object.values(room.members).find(m => m.isHost)?.name || 'Host',
+      memberCount: Object.keys(room.members).length,
+      availableTeams: Object.values(room.teams).filter(team => !team.owner).length,
+    }));
+}
+function emitRoomDirectory() { io.emit('rooms:list', publicRoomList()); }
+const emitState = room => {
+  io.to(room.code).emit('state', view(room));
+  emitRoomDirectory();
+};
 
 function trackWrite(room, request, label) {
   const write = request.then(({ error }) => {
@@ -171,7 +185,7 @@ function trackWrite(room, request, label) {
 
 function persist(room) {
   if (!sb) return;
-  const state = { teams: room.teams, members: room.members, queue: room.queue, cursor: room.phase === 'lot' ? room.cursor - 1 : room.cursor, sales: room.sales, unsold: room.unsold, log: room.log, seed: room.seed, accel: room.accel };
+  const state = { visibility: room.visibility, teams: room.teams, members: room.members, queue: room.queue, cursor: room.phase === 'lot' ? room.cursor - 1 : room.cursor, sales: room.sales, unsold: room.unsold, log: room.log, seed: room.seed, accel: room.accel };
   return trackWrite(room, sb.from('rooms').upsert({ code: room.code, status: room.status === 'live' ? 'paused' : room.status, state, updated_at: new Date().toISOString() }), 'persist');
 }
 
@@ -190,7 +204,7 @@ async function rehydrate() {
   if (error) return console.error('rehydrate:', error.message);
   for (const row of data || []) {
     const s = row.state; if (!s.teams) continue;
-    const room = { ...newRoom(row.code), ...s, code: row.code, status: row.status === 'lobby' ? 'lobby' : 'paused', phase: row.status === 'lobby' ? 'idle' : 'break', breakUntil: 0, pausedAt: row.status === 'lobby' ? 0 : Date.now(), current: null, lastResult: null };
+    const room = { ...newRoom(row.code), ...s, code: row.code, visibility: s.visibility === 'public' ? 'public' : 'private', status: row.status === 'lobby' ? 'lobby' : 'paused', phase: row.status === 'lobby' ? 'idle' : 'break', breakUntil: 0, pausedAt: row.status === 'lobby' ? 0 : Date.now(), current: null, lastResult: null };
     rooms.set(row.code, room);
   }
   console.log(`Restored ${rooms.size} room(s) from Supabase`);
@@ -209,6 +223,8 @@ const io = new Server(server, { cors: { origin: ORIGIN === '*' ? true : ORIGIN.s
 function member(room, clientId) { return room.members[clientId]; }
 
 io.on('connection', socket => {
+  socket.on('rooms:discover', cb => cb?.(publicRoomList()));
+
   const enter = (room, clientId, name, isHost, cb) => {
     let m = member(room, clientId);
     if (!m) m = room.members[clientId] = { memberId: rid(6), name: String(name).slice(0, 20), teamId: null, isHost };
@@ -219,10 +235,10 @@ io.on('connection', socket => {
     emitState(room);
   };
 
-  socket.on('room:create', ({ name, clientId }, cb) => {
+  socket.on('room:create', ({ name, clientId, visibility }, cb) => {
     if (!name?.trim() || !clientId) return cb?.({ error: 'Enter your name' });
     let code; do code = rid(5).toUpperCase(); while (rooms.has(code));
-    const room = newRoom(code); rooms.set(code, room); enter(room, clientId, name.trim(), true, cb);
+    const room = newRoom(code, visibility === 'public' ? 'public' : 'private'); rooms.set(code, room); enter(room, clientId, name.trim(), true, cb);
   });
 
   socket.on('room:join', ({ code, name, clientId }, cb) => {
@@ -284,6 +300,7 @@ io.on('connection', socket => {
       await removePersistedRoom(room);
       rooms.delete(room.code);
       io.to(room.code).emit('room:closed');
+      emitRoomDirectory();
       io.in(room.code).socketsLeave(room.code);
       cb?.({});
     } catch (error) {

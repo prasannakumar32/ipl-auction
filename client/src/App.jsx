@@ -119,6 +119,7 @@ export default function App() {
         <div className="brand">🏏 IPL <span>2027</span> Mock Auction</div>
         <div className="row">
           <span className="pill">Room <b>{room.code}</b></span>
+          <span className={`pill room-visibility ${room.visibility === 'public' ? 'public' : 'private'}`}>{room.visibility === 'public' ? 'Public room' : 'Private room'}</span>
           <span className="pill">You: <b>{myMember?.name}</b>{myMember?.teamId ? <> · <b>{myMember.teamId}</b></> : ' · spectator'}</span>
           {myMember?.isHost && <button className="btn red sm" disabled={closingRoom} onClick={closeRoom}>{closingRoom ? 'Closing…' : 'Close room'}</button>}
           <button className="btn ghost sm" onClick={leave}>Leave</button>
@@ -136,46 +137,128 @@ export default function App() {
 function Home({ onEnter, err, authError, googleUser, authConfigured, onGoogleSignIn, onSignOut }) {
   const [name, setName] = useState(localStorage.getItem('ipl_name') || '');
   const [code, setCode] = useState('');
+  const [visibility, setVisibility] = useState('private');
+  const [publicRooms, setPublicRooms] = useState([]);
+  const [roomsLoading, setRoomsLoading] = useState(true);
+  const [entering, setEntering] = useState(false);
   const profileName = googleUser?.user_metadata?.full_name || googleUser?.user_metadata?.name || googleUser?.email?.split('@')[0] || '';
   useEffect(() => {
     if (profileName) setName(current => current || profileName.slice(0, 20));
   }, [profileName]);
-  const go = async (kind) => {
+  useEffect(() => {
+    let active = true;
+    const updateRooms = rooms => {
+      if (!active) return;
+      setPublicRooms(Array.isArray(rooms) ? rooms : []);
+      setRoomsLoading(false);
+    };
+    const refreshRooms = () => {
+      if (!socket.connected) return;
+      socket.emit('rooms:discover', updateRooms);
+    };
+    socket.on('rooms:list', updateRooms);
+    socket.on('connect', refreshRooms);
+    if (socket.connected) refreshRooms();
+    return () => {
+      active = false;
+      socket.off('rooms:list', updateRooms);
+      socket.off('connect', refreshRooms);
+    };
+  }, []);
+  const go = async (kind, roomCode = code) => {
     const roomName = name.trim() || profileName;
     if (!roomName) return;
     localStorage.setItem('ipl_name', roomName);
-    const r = await emit(kind === 'create' ? 'room:create' : 'room:join', { name: roomName, code, clientId });
-    onEnter(r, roomName);
+    setEntering(true);
+    try {
+      const event = kind === 'create' ? 'room:create' : 'room:join';
+      const payload = kind === 'create' ? { name: roomName, clientId, visibility } : { name: roomName, code: roomCode, clientId };
+      const r = await emit(event, payload);
+      onEnter(r, roomName);
+    } finally {
+      setEntering(false);
+    }
   };
   const canEnter = !!name.trim() || !!googleUser;
   return (
     <div className="wrap home">
-      <h1>🏏 IPL 2027 Mock Auction</h1>
-      <p>Real retentions, real purses, the real 282-player Goa auction pool. Play with friends — unclaimed teams are run by bots.</p>
-      <div className="auth-row">
+      <header className="home-header">
+        <div className="brand">🏏 IPL <span>2027</span> Mock Auction</div>
+        <span className="season-tag">FRIENDS • FRANCHISES • LIVE BIDDING</span>
+      </header>
+      <section className="home-hero">
+        <div className="hero-copy">
+          <span className="eyebrow">YOUR AUCTION. YOUR STRATEGY.</span>
+          <h1>Build your squad.<br /><span>Own the auction.</span></h1>
+          <p>Pick a franchise, challenge your friends and compete for every player. Unclaimed teams keep bidding with the auction bots.</p>
+          <div className="hero-highlights">
+            <span><b>9</b> franchises</span><span><b>282</b> players</span><span><b>Live</b> multiplayer</span>
+          </div>
+        </div>
+        <div className="hero-scorecard" aria-hidden="true">
+          <span className="scorecard-label">THE HAMMER IS YOURS</span>
+          <strong>₹<span>200</span><small>Cr</small></strong>
+          <i />
+          <span className="scorecard-foot">Pick your team. Make it count.</span>
+        </div>
+      </section>
+      <section className="account-strip">
+        <div className="account-copy">
+          <span className="account-icon">✦</span>
+          <div><b>{googleUser ? 'Signed in' : 'Play your way'}</b><span>{googleUser ? googleUser.email : 'Continue as a guest or connect with Google.'}</span></div>
+        </div>
         {googleUser
-          ? <><span className="mut">Signed in as <b>{googleUser.email}</b></span><button className="btn ghost sm" onClick={onSignOut}>Sign out</button></>
-          : <>
-            <button className="btn ghost" disabled={!authConfigured} onClick={onGoogleSignIn}>Continue with Google</button>
-            {!authConfigured && <span className="mut">Configure Supabase Auth to enable it; guest play is available.</span>}
-          </>}
+          ? <button className="btn ghost sm" onClick={onSignOut}>Sign out</button>
+          : <button className="btn ghost" disabled={!authConfigured} onClick={onGoogleSignIn}>Continue with Google</button>}
+      </section>
+      {!googleUser && !authConfigured && <p className="auth-note">Google sign-in is optional and can be enabled by the host. Guest play is ready.</p>}
+      <section className="card identity-card">
+        <label className="mut" htmlFor="player-name">Your player name{googleUser ? ' (optional)' : ''}</label>
+        <input id="player-name" value={name} maxLength={20} onChange={e => setName(e.target.value)} placeholder="e.g. Prasanna" autoComplete="nickname" />
+      </section>
+      <div className="room-actions">
+        <section className="card room-action-card create-card">
+          <div className="action-heading"><span className="action-icon">＋</span><div><span className="eyebrow">START A GAME</span><h2>Create a room</h2></div></div>
+          <p className="mut">Choose who can find your lobby. You can wait for friends or start when ready.</p>
+          <div className="visibility-picker" role="group" aria-label="Room visibility">
+            <button type="button" className={`visibility-option ${visibility === 'private' ? 'selected' : ''}`} aria-pressed={visibility === 'private'} onClick={() => setVisibility('private')}>
+              <span className="visibility-icon">⌑</span><span><b>Private</b><small>Join with room code</small></span>
+            </button>
+            <button type="button" className={`visibility-option ${visibility === 'public' ? 'selected' : ''}`} aria-pressed={visibility === 'public'} onClick={() => setVisibility('public')}>
+              <span className="visibility-icon">◎</span><span><b>Public</b><small>Discoverable in lobby</small></span>
+            </button>
+          </div>
+          <button className="btn gold action-button" disabled={!canEnter || entering} onClick={() => go('create')}>{entering ? 'Opening room…' : `Create ${visibility} room`}</button>
+        </section>
+        <section className="card room-action-card join-card">
+          <div className="action-heading"><span className="action-icon">↗</span><div><span className="eyebrow">GOT AN INVITE?</span><h2>Join a private room</h2></div></div>
+          <p className="mut">Enter the 5-character code shared by the host.</p>
+          <label className="sr-only" htmlFor="room-code">Room code</label>
+          <input id="room-code" className="room-code-input" value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder="ROOM CODE" maxLength={5} autoCapitalize="characters" />
+          <button className="btn action-button" disabled={!canEnter || code.length < 5 || entering} onClick={() => go('join')}>Join with code</button>
+        </section>
       </div>
-      <div className="card" style={{ marginTop: 22, textAlign: 'left' }}>
-        <label className="mut">Your name{googleUser ? ' (optional)' : ''}</label>
-        <input value={name} maxLength={20} onChange={e => setName(e.target.value)} placeholder="e.g. Prasanna" />
-      </div>
-      <div className="grid2">
-        <div className="card">
-          <h3>Host a new auction</h3>
-          <p className="mut">You get a room code to share with friends.</p>
-          <button className="btn gold" disabled={!canEnter} onClick={() => go('create')}>Create room</button>
+      <section className="card public-directory">
+        <div className="directory-heading">
+          <div><span className="eyebrow">OPEN LOBBIES</span><h2>Join a public room</h2><p className="mut">Public rooms are visible while their host is waiting in the lobby.</p></div>
+          <button className="btn ghost sm" disabled={roomsLoading || !socket.connected} onClick={() => {
+            setRoomsLoading(true);
+            socket.emit('rooms:discover', rooms => { setPublicRooms(Array.isArray(rooms) ? rooms : []); setRoomsLoading(false); });
+          }}>{roomsLoading ? 'Refreshing…' : 'Refresh'}</button>
         </div>
-        <div className="card">
-          <h3>Join with a code</h3>
-          <input value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder="ROOM CODE" maxLength={5} style={{ margin: '8px 0' }} />
-          <button className="btn" disabled={!canEnter || code.length < 5} onClick={() => go('join')}>Join room</button>
+        <div className="public-room-list" aria-live="polite">
+          {roomsLoading && !publicRooms.length
+            ? <div className="directory-empty"><span className="loading-dot" /> Connecting to public lobbies…</div>
+            : publicRooms.length
+              ? publicRooms.map(publicRoom => (
+                <article className="public-room" key={publicRoom.code}>
+                  <div className="public-room-info"><span className="public-status"><i /> OPEN</span><h3>{publicRoom.hostName}'s room</h3><p>{publicRoom.memberCount} {publicRoom.memberCount === 1 ? 'player' : 'players'} · {publicRoom.availableTeams} franchises available</p></div>
+                  <button className="btn sm" disabled={!canEnter || entering} aria-label={`Join ${publicRoom.hostName}'s public room`} onClick={() => go('join', publicRoom.code)}>Join room</button>
+                </article>
+              ))
+              : <div className="directory-empty"><span className="empty-icon">⌂</span><div><b>No public rooms right now</b><span>Create one above or join with a private room code.</span></div></div>}
         </div>
-      </div>
+      </section>
       {authError && <div className="err">{authError}</div>}
       {err && <div className="err">{err}</div>}
     </div>
@@ -217,7 +300,7 @@ function Lobby({ room, myMember, teamsMeta }) {
       <div className="card">
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <div>
-            <div className="mut">Share this code with your friends</div>
+            <div className="mut">{room.visibility === 'public' ? 'Public room · anyone can join while you wait' : 'Private room · share this code with invited friends'}</div>
             <div className="room-code-row">
               <div className="code">{room.code}</div>
               <button className="btn ghost sm" onClick={copyCode}>{copied ? 'Copied' : 'Copy code'}</button>

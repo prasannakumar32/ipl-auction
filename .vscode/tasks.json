@@ -14,6 +14,18 @@
 			"isBackground": false,
 			"problemMatcher": [],
 			"group": "build"
+		},
+		{
+			"label": "Check server JavaScript syntax",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-Command",
+				"Set-Location .\\server; node --check index.js"
+			],
+			"isBackground": false,
+			"problemMatcher": []
 		}
 	]
 }
