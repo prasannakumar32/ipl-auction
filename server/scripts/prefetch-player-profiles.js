@@ -9,12 +9,28 @@ if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_KEY) {
 
 const sb = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
 const CRICSHEET_URL = 'https://cricsheet.org/downloads/ipl_male_json.zip';
+const WIKIPEDIA_API = 'https://en.wikipedia.org/w/api.php';
+const ESPN_SEARCH_API = 'https://site.web.api.espn.com/apis/search/v2';
+const ESPN_ATHLETE_API = 'https://site.web.api.espn.com/apis/common/v3/sports/cricket/icc.cricket/athletes';
 const WIKIPEDIA_HEADERS = {
   'User-Agent': 'IPL-Auction-Mock/1.0 (https://github.com/prasannakumar32/ipl-auction)',
 };
+const ESPN_HEADERS = { 'User-Agent': WIKIPEDIA_HEADERS['User-Agent'] };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const normalizeName = name => name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const playerByName = new Map(PLAYERS.map(player => [normalizeName(player.name), player.id]));
+const WIKIPEDIA_COUNTRY_SUFFIX = {
+  Australia: 'Australian',
+  'New Zealand': 'New Zealand',
+  'South Africa': 'South African',
+  'Sri Lanka': 'Sri Lankan',
+  'West Indies': 'West Indian',
+  England: 'English',
+  Afghanistan: 'Afghan',
+  Zimbabwe: 'Zimbabwean',
+  USA: 'American',
+  India: 'Indian',
+};
 
 function* readZipEntries(zip) {
   let eocd = -1;
@@ -177,57 +193,266 @@ async function loadCricsheetStats() {
   console.log(`Processed ${matchCount} Cricsheet IPL matches`);
 }
 
-async function loadWikipediaProfile(player) {
-  const title = encodeURIComponent(player.name.replace(/ /g, '_'));
-  const url = `https://en.wikipedia.org/api/rest_v1/page/summary/${title}`;
-  const response = await fetch(url, {
-    headers: WIKIPEDIA_HEADERS,
-    signal: AbortSignal.timeout(10000),
+function getWikipediaCandidates() {
+  const candidatesByTitle = new Map();
+  for (const player of PLAYERS) {
+    const suffix = WIKIPEDIA_COUNTRY_SUFFIX[player.country];
+    const titles = [
+      player.name,
+      `${player.name} (cricketer)`,
+      ...(suffix ? [`${player.name} (${suffix} cricketer)`] : []),
+    ];
+    for (const title of titles) {
+      const key = normalizeName(title);
+      if (!candidatesByTitle.has(key)) candidatesByTitle.set(key, { title, playerIds: new Set() });
+      candidatesByTitle.get(key).playerIds.add(player.id);
+    }
+  }
+  return [...candidatesByTitle.values()];
+}
+
+async function fetchWikipediaBatch(titles) {
+  const params = new URLSearchParams({
+    action: 'query',
+    format: 'json',
+    formatversion: '2',
+    redirects: '1',
+    maxlag: '5',
+    prop: 'extracts|pageimages|pageprops',
+    exintro: '1',
+    explaintext: '1',
+    piprop: 'thumbnail|original',
+    pithumbsize: '330',
+    titles: titles.join('|'),
   });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`Wikipedia returned HTTP ${response.status}`);
-  const page = await response.json();
-  if (page.type !== 'standard') return null;
-  return {
-    imageUrl: page.thumbnail?.source || page.originalimage?.source || null,
-    bio: page.extract || null,
-    wikipediaUrl: page.content_urls?.desktop?.page || null,
+  const url = `${WIKIPEDIA_API}?${params}`;
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    let response;
+    try {
+      response = await fetch(url, {
+        headers: WIKIPEDIA_HEADERS,
+        signal: AbortSignal.timeout(20000),
+      });
+    } catch (error) {
+      if (attempt === 4) throw error;
+      await sleep(1000 * (2 ** attempt));
+      continue;
+    }
+
+    if (response.ok) {
+      const result = await response.json();
+      if (!result.error) return result;
+      if (!['maxlag', 'ratelimited'].includes(result.error.code)) {
+        throw new Error(`Wikipedia API error: ${result.error.info || result.error.code}`);
+      }
+      if (attempt === 4) throw new Error(`Wikipedia API error after retries: ${result.error.info || result.error.code}`);
+      const lag = Number(result.error.lag);
+      const delay = Number.isFinite(lag) && lag > 0 ? Math.ceil(lag * 1000) : 1000 * (2 ** attempt);
+      console.warn(`Wikipedia delayed the import; retrying in ${Math.ceil(delay / 1000)}s`);
+      await sleep(delay);
+      continue;
+    }
+    if (response.status !== 429 && response.status < 500) {
+      throw new Error(`Wikipedia returned HTTP ${response.status}`);
+    }
+    if (attempt === 4) throw new Error(`Wikipedia returned HTTP ${response.status} after retries`);
+
+    const retryAfter = response.headers.get('retry-after');
+    const retrySeconds = Number(retryAfter);
+    const retryDate = retryAfter ? Date.parse(retryAfter) : NaN;
+    const delay = Number.isFinite(retrySeconds) && retrySeconds > 0
+      ? retrySeconds * 1000
+      : Number.isFinite(retryDate)
+        ? Math.max(1000, retryDate - Date.now())
+        : 1000 * (2 ** attempt);
+    console.warn(`Wikipedia throttled the import; retrying in ${Math.ceil(delay / 1000)}s`);
+    await sleep(delay);
+  }
+  throw new Error('Wikipedia request retry limit exceeded');
+}
+
+async function loadWikipediaProfiles() {
+  const candidates = getWikipediaCandidates();
+  const profiles = new Map();
+  const batchSize = 50;
+
+  for (let offset = 0; offset < candidates.length; offset += batchSize) {
+    const batch = candidates.slice(offset, offset + batchSize);
+    const idsByTitle = new Map(batch.map(candidate => [normalizeName(candidate.title), new Set(candidate.playerIds)]));
+    const result = await fetchWikipediaBatch(batch.map(candidate => candidate.title));
+    for (const redirect of result.query?.redirects || []) {
+      const sourceIds = idsByTitle.get(normalizeName(redirect.from));
+      if (!sourceIds) continue;
+      const targetKey = normalizeName(redirect.to);
+      if (!idsByTitle.has(targetKey)) idsByTitle.set(targetKey, new Set());
+      for (const id of sourceIds) idsByTitle.get(targetKey).add(id);
+    }
+
+    for (const page of result.query?.pages || []) {
+      if (!page.pageid || page.pageprops?.disambiguation !== undefined) continue;
+      const bio = String(page.extract || '').trim();
+      if (!bio || !/\bcricket(?:er)?\b/i.test(bio)) continue;
+      const playerIds = idsByTitle.get(normalizeName(page.title));
+      if (!playerIds) continue;
+
+      const profile = {
+        imageUrl: page.thumbnail?.source || page.original?.source || null,
+        bio,
+        wikipediaUrl: `https://en.wikipedia.org/wiki/${encodeURIComponent(page.title.replace(/ /g, '_'))}`,
+      };
+      for (const id of playerIds) {
+        if (!profiles.has(id)) profiles.set(id, profile);
+      }
+    }
+    await sleep(250);
+  }
+
+  const noArticleCount = PLAYERS.length - profiles.size;
+  console.log(`Resolved Wikipedia profiles for ${profiles.size}/${PLAYERS.length} players; ${noArticleCount} have no matching article.`);
+  return profiles;
+}
+
+async function fetchEspnJson(url) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    let response;
+    try {
+      response = await fetch(url, {
+        headers: ESPN_HEADERS,
+        signal: AbortSignal.timeout(15000),
+      });
+    } catch (error) {
+      if (attempt === 4) throw error;
+      await sleep(1000 * (2 ** attempt));
+      continue;
+    }
+
+    if (response.status === 404) return null;
+    if (response.ok) return response.json();
+    if (response.status !== 429 && response.status < 500) {
+      throw new Error(`ESPN returned HTTP ${response.status}`);
+    }
+    if (attempt === 4) throw new Error(`ESPN returned HTTP ${response.status} after retries`);
+
+    const retryAfter = response.headers.get('retry-after');
+    const retrySeconds = Number(retryAfter);
+    const retryDate = retryAfter ? Date.parse(retryAfter) : NaN;
+    const delay = Number.isFinite(retrySeconds) && retrySeconds > 0
+      ? retrySeconds * 1000
+      : Number.isFinite(retryDate)
+        ? Math.max(1000, retryDate - Date.now())
+        : 1000 * (2 ** attempt);
+    console.warn(`ESPN throttled the import; retrying in ${Math.ceil(delay / 1000)}s`);
+    await sleep(delay);
+  }
+  throw new Error('ESPN request retry limit exceeded');
+}
+
+function styleDescription(styles) {
+  if (!Array.isArray(styles)) return null;
+  const descriptions = [...new Set(styles
+    .map(style => style?.description)
+    .filter(description => typeof description === 'string' && description))];
+  return descriptions.length ? descriptions.join(', ') : null;
+}
+
+async function loadCricinfoProfiles() {
+  const profiles = new Map();
+  let nextPlayer = 0;
+  let notFound = 0;
+  let failures = 0;
+  const worker = async () => {
+    while (nextPlayer < PLAYERS.length) {
+      const player = PLAYERS[nextPlayer++];
+      try {
+        const searchParams = new URLSearchParams({
+          query: player.name,
+          limit: '5',
+          type: 'player',
+          sport: 'cricket',
+        });
+        const search = await fetchEspnJson(`${ESPN_SEARCH_API}?${searchParams}`);
+        const result = search?.results?.flatMap(group => group.contents || []).find(candidate =>
+          candidate.sport === 'cricket' &&
+          normalizeName(candidate.displayName || '') === normalizeName(player.name)
+        );
+        if (result) {
+          const playerCard = result.link?.web || null;
+          const athleteId = result.uid?.match(/~a:(\d+)/)?.[1]
+            || playerCard?.match(/\/player\/(\d+)\.html/)?.[1]
+            || (/^\d+$/.test(result.id) ? result.id : null);
+          const response = athleteId
+            ? await fetchEspnJson(`${ESPN_ATHLETE_API}/${encodeURIComponent(athleteId)}?region=in&lang=en`)
+            : null;
+          const athlete = response?.athlete;
+          if (athlete) {
+            const athletePlayerCard = athlete.links?.find(link => link.rel?.includes('playercard'))?.href;
+            profiles.set(player.id, {
+              id: String(athlete.id || result.id),
+              fullName: athlete.fullName || athlete.displayName || result.displayName,
+              role: athlete.position?.name || null,
+              team: athlete.team?.displayName || result.subtitle || null,
+              dateOfBirth: athlete.displayDOB || athlete.dateOfBirth || null,
+              age: athlete.age ?? null,
+              gender: athlete.gender || null,
+              battingStyle: styleDescription(athlete.batStyle),
+              bowlingStyle: styleDescription(athlete.bowlStyle),
+              profileUrl: athletePlayerCard || playerCard,
+            });
+          } else {
+            profiles.set(player.id, {
+              id: athleteId,
+              fullName: result.displayName,
+              role: result.description || null,
+              team: result.subtitle || null,
+              dateOfBirth: null,
+              age: null,
+              gender: null,
+              battingStyle: null,
+              bowlingStyle: null,
+              profileUrl: playerCard,
+            });
+          }
+        } else {
+          notFound++;
+        }
+      } catch (error) {
+        failures++;
+        console.warn(`ESPNcricinfo profile failed for ${player.name}: ${error.message}`);
+      }
+      await sleep(350);
+    }
   };
+
+  await Promise.all(Array.from({ length: 2 }, worker));
+  console.log(`Resolved ESPNcricinfo details for ${profiles.size}/${PLAYERS.length} players; ${notFound} not found and ${failures} requests failed.`);
+  return profiles;
 }
 
 await loadCricsheetStats();
-
-let nextPlayer = 0;
-let wikipediaFailures = 0;
-const wikipediaProfiles = new Map();
-const worker = async () => {
-  while (nextPlayer < PLAYERS.length) {
-    const player = PLAYERS[nextPlayer++];
-    try {
-      const profile = await loadWikipediaProfile(player);
-      if (profile) wikipediaProfiles.set(player.id, profile);
-      else console.warn(`Wikipedia page not found for ${player.name}`);
-    } catch (error) {
-      wikipediaFailures++;
-      console.warn(`Wikipedia profile failed for ${player.name}: ${error.message}`);
-    }
-    await sleep(150);
-  }
-};
-await Promise.all(Array.from({ length: 4 }, worker));
+const wikipediaProfiles = await loadWikipediaProfiles();
+const cricinfoProfiles = await loadCricinfoProfiles();
+const { data: existingProfiles, error: existingProfilesError } = await sb.from('player_profiles')
+  .select('player_id, image_url, bio, wikipedia_url, cricinfo')
+  .in('player_id', PLAYERS.map(player => player.id));
+if (existingProfilesError) throw existingProfilesError;
+const cachedProfiles = new Map((existingProfiles || []).map(profile => [profile.player_id, profile]));
 
 const rows = PLAYERS.map(player => {
   const wiki = wikipediaProfiles.get(player.id);
+  const cricinfo = cricinfoProfiles.get(player.id);
+  const cached = cachedProfiles.get(player.id);
   const profileStats = toProfileStats(statsById.get(player.id));
   return {
     player_id: player.id,
     player_name: player.name,
     country: player.country,
-    image_url: wiki?.imageUrl || null,
-    bio: wiki?.bio || null,
-    wikipedia_url: wiki?.wikipediaUrl || null,
+    image_url: wiki?.imageUrl || cached?.image_url || null,
+    bio: wiki?.bio || cached?.bio || null,
+    wikipedia_url: wiki?.wikipediaUrl || cached?.wikipedia_url || null,
     batting: profileStats.batting,
     bowling: profileStats.bowling,
+    cricinfo: cricinfo || cached?.cricinfo || null,
     stats_source: 'Cricsheet IPL',
     bio_source: 'Wikipedia',
     source_updated_at: new Date().toISOString(),
@@ -239,4 +464,4 @@ for (let offset = 0; offset < rows.length; offset += 100) {
   if (error) throw error;
 }
 
-console.log(`Cached profiles for ${rows.length} players; ${wikipediaFailures} Wikipedia requests failed.`);
+console.log(`Cached profiles for ${rows.length} players.`);

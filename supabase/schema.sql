@@ -12,9 +12,11 @@ create table if not exists player_profiles (
   player_name text not null, country text not null,
   image_url text, bio text, wikipedia_url text,
   batting jsonb, bowling jsonb,
+  cricinfo jsonb,
   stats_source text not null, bio_source text not null,
   source_updated_at timestamptz not null default now()
 );
+alter table player_profiles add column if not exists cricinfo jsonb;
 create table if not exists rooms (
   code text primary key, status text not null default 'lobby',
   state jsonb not null default '{}'::jsonb,
