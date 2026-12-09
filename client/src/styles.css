@@ -304,6 +304,58 @@ input:focus {
   box-shadow: 0 0 0 1px rgb(244 191 79 / 18%);
 }
 
+.squad-export {
+  margin: 16px 0;
+  border-color: rgb(244 191 79 / 42%);
+}
+
+.squad-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.squad-heading h2 {
+  margin: 4px 0 6px;
+}
+
+.squad-heading p {
+  margin-bottom: 0;
+}
+
+.squad-actions {
+  display: flex;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.squad-stats {
+  margin: 18px 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.squad-player {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px dashed rgb(95 119 151 / 26%);
+}
+
+.squad-player > b {
+  flex: 0 0 auto;
+  color: var(--green);
+}
+
+.retained-heading {
+  margin: 20px 0 8px;
+}
+
 .team h3 {
   margin-bottom: 7px;
   font-size: 15px;
@@ -620,5 +672,54 @@ tr.me td {
   *::after {
     scroll-behavior: auto !important;
     transition-duration: .01ms !important;
+  }
+}
+
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    color: #111 !important;
+    background: #fff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  #squad-export,
+  #squad-export * {
+    visibility: visible !important;
+  }
+
+  #squad-export {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    color: #111;
+    background: #fff;
+    box-shadow: none;
+  }
+
+  #squad-export h2,
+  #squad-export h3,
+  #squad-export b {
+    color: #111;
+  }
+
+  #squad-export .mut {
+    color: #444;
   }
 }

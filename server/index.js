@@ -40,7 +40,8 @@ function newRoom(code) {
   const teams = {};
   TEAMS.forEach(t => { teams[t.id] = { id: t.id, purse: t.purse, slots: t.slots, osLeft: t.os, retained: t.retained.length, bought: [], owner: null }; });
   return { code, status: 'lobby', phase: 'idle', teams, members: {}, queue: buildQueue(), cursor: 0, current: null, lastResult: null,
-    sales: [], unsold: [], log: [], seed: rid(8), accel: false, breakUntil: 0, pausedAt: 0 };
+    sales: [], unsold: [], log: [], seed: rid(8), accel: false, breakUntil: 0, pausedAt: 0,
+    pendingWrites: [], cleanupPending: false, cleanupError: false, closing: false };
 }
 
 // ---------- bot brain ----------
@@ -110,7 +111,7 @@ function closeLot(room) {
     room.sales.push({ lotNo: c.lotNo, playerId: p.id, teamId: c.bidder, price: c.bid });
     room.lastResult = { sold: true, player: p, teamId: c.bidder, price: c.bid };
     room.log.push({ t: Date.now(), text: `SOLD: ${p.name} → ${c.bidder} for ${c.bid} L`, sold: true });
-    if (sb) sb.from('sales').insert({ room_code: room.code, lot_no: c.lotNo, player_id: p.id, player_name: p.name, team_id: c.bidder, price_lakh: c.bid }).then(r => r.error && console.error(r.error.message));
+    if (sb) trackWrite(room, sb.from('sales').insert({ room_code: room.code, lot_no: c.lotNo, player_id: p.id, player_name: p.name, team_id: c.bidder, price_lakh: c.bid }), 'sale persist');
   } else {
     room.unsold.push(p.id);
     room.lastResult = { sold: false, player: p };
@@ -121,12 +122,24 @@ function closeLot(room) {
   persist(room); emitState(room);
 }
 
-function finish(room) { room.status = 'done'; room.phase = 'done'; room.current = null; persist(room); emitState(room); }
+function finish(room) {
+  room.status = 'done'; room.phase = 'done'; room.current = null;
+  room.cleanupPending = !!sb; emitState(room);
+  if (sb) {
+    persist(room);
+    removePersistedRoom(room).then(() => {
+      room.cleanupPending = false; emitState(room);
+    }).catch(error => {
+      room.cleanupPending = false; room.cleanupError = true;
+      console.error('room cleanup:', error.message); emitState(room);
+    });
+  }
+}
 
 setInterval(() => {
   const now = Date.now();
   for (const room of rooms.values()) {
-    if (room.status !== 'live') continue;
+    if (room.status !== 'live' || room.closing) continue;
     if (room.phase === 'break') { if (now >= room.breakUntil) nextLot(room); }
     else if (room.phase === 'lot') {
       if (now >= room.current.endsAt) closeLot(room);
@@ -143,15 +156,32 @@ function view(room) {
     members: Object.values(room.members).map(m => ({ memberId: m.memberId, name: m.name, teamId: m.teamId, isHost: m.isHost })),
     current: room.current, lastResult: room.lastResult, log: room.log.slice(-25), upcoming,
     progress: { done: room.cursor, total: room.queue.length, accel: room.accel }, paused: !!room.pausedAt,
+    cleanupPending: room.cleanupPending, cleanupError: room.cleanupError,
   };
 }
 const emitState = room => io.to(room.code).emit('state', view(room));
 
-async function persist(room) {
+function trackWrite(room, request, label) {
+  const write = request.then(({ error }) => {
+    if (error) console.error(`${label}:`, error.message);
+  }).catch(error => console.error(`${label}:`, error.message));
+  room.pendingWrites.push(write);
+  return write;
+}
+
+function persist(room) {
   if (!sb) return;
   const state = { teams: room.teams, members: room.members, queue: room.queue, cursor: room.phase === 'lot' ? room.cursor - 1 : room.cursor, sales: room.sales, unsold: room.unsold, log: room.log, seed: room.seed, accel: room.accel };
-  const { error } = await sb.from('rooms').upsert({ code: room.code, status: room.status === 'live' ? 'paused' : room.status, state, updated_at: new Date().toISOString() });
-  if (error) console.error('persist:', error.message);
+  return trackWrite(room, sb.from('rooms').upsert({ code: room.code, status: room.status === 'live' ? 'paused' : room.status, state, updated_at: new Date().toISOString() }), 'persist');
+}
+
+async function removePersistedRoom(room) {
+  if (!sb) return;
+  await Promise.all(room.pendingWrites);
+  const { error: salesError } = await sb.from('sales').delete().eq('room_code', room.code);
+  if (salesError) throw salesError;
+  const { error: roomError } = await sb.from('rooms').delete().eq('code', room.code);
+  if (roomError) throw roomError;
 }
 
 async function rehydrate() {
@@ -184,7 +214,9 @@ io.on('connection', socket => {
     if (!m) m = room.members[clientId] = { memberId: rid(6), name: String(name).slice(0, 20), teamId: null, isHost };
     else m.name = String(name).slice(0, 20) || m.name;
     socket.join(room.code); socket.data = { code: room.code, clientId };
-    cb?.({ code: room.code, memberId: m.memberId }); persist(room); emitState(room);
+    cb?.({ code: room.code, memberId: m.memberId });
+    if (room.status !== 'done') persist(room);
+    emitState(room);
   };
 
   socket.on('room:create', ({ name, clientId }, cb) => {
@@ -196,12 +228,17 @@ io.on('connection', socket => {
   socket.on('room:join', ({ code, name, clientId }, cb) => {
     const room = rooms.get(String(code || '').toUpperCase());
     if (!room) return cb?.({ error: 'Room not found' });
+    if (room.closing) return cb?.({ error: 'Room is closing' });
     if (!member(room, clientId) && !name?.trim()) return cb?.({ error: 'Enter your name' });
     if (!member(room, clientId) && room.status === 'done') return cb?.({ error: 'Auction already finished' });
     enter(room, clientId, name?.trim() || member(room, clientId)?.name, false, cb);
   });
 
-  const ctx = () => { const { code, clientId } = socket.data || {}; const room = rooms.get(code); return room ? { room, m: member(room, clientId) } : {}; };
+  const ctx = () => {
+    const { code, clientId } = socket.data || {};
+    const room = rooms.get(code);
+    return room && !room.closing ? { room, m: member(room, clientId) } : {};
+  };
 
   socket.on('team:pick', ({ teamId }, cb) => {
     const { room, m } = ctx(); if (!m) return;
@@ -237,6 +274,25 @@ io.on('connection', socket => {
   socket.on('bid', (_, cb) => {
     const { room, m } = ctx(); if (!m?.teamId) return cb?.({ error: 'Pick a team first' });
     cb?.({ error: placeBid(room, m.teamId) });
+  });
+
+  socket.on('room:close', async (_, cb) => {
+    const { room, m } = ctx();
+    if (!m?.isHost) return cb?.({ error: 'Only the host can close this room' });
+    room.closing = true;
+    try {
+      await removePersistedRoom(room);
+      rooms.delete(room.code);
+      io.to(room.code).emit('room:closed');
+      io.in(room.code).socketsLeave(room.code);
+      cb?.({});
+    } catch (error) {
+      room.closing = false;
+      room.cleanupError = true;
+      console.error('room cleanup:', error.message);
+      emitState(room);
+      cb?.({ error: 'Could not delete the saved room data. Please try again.' });
+    }
   });
 });
 

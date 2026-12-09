@@ -21,10 +21,17 @@ export default function App() {
   const [me, setMe] = useState(null); // { code, memberId }
   const [err, setErr] = useState('');
   const [offset, setOffset] = useState(0);
+  const [closingRoom, setClosingRoom] = useState(false);
+  const [closeRoomError, setCloseRoomError] = useState('');
 
   useEffect(() => {
     fetch(`${SERVER}/api/meta`).then(r => r.json()).then(setMeta).catch(() => setErr('Cannot reach the auction server. Is it running?'));
     const onState = s => { setRoom(s); setOffset(s.serverNow - Date.now()); };
+    const onRoomClosed = () => {
+      localStorage.removeItem('ipl_session');
+      setMe(null); setRoom(null); setErr('This room was closed by its host.');
+      setClosingRoom(false); setCloseRoomError('');
+    };
     const tryRejoin = async () => {
       const s = JSON.parse(localStorage.getItem('ipl_session') || 'null');
       if (!s) return;
@@ -32,17 +39,33 @@ export default function App() {
       if (r?.error) localStorage.removeItem('ipl_session'); else setMe({ code: r.code, memberId: r.memberId });
     };
     socket.on('state', onState);
+    socket.on('room:closed', onRoomClosed);
     socket.on('connect', tryRejoin);
     if (socket.connected) tryRejoin();
-    return () => { socket.off('state', onState); socket.off('connect', tryRejoin); };
+    return () => { socket.off('state', onState); socket.off('room:closed', onRoomClosed); socket.off('connect', tryRejoin); };
   }, []);
 
   const enter = (r, name) => {
     if (r?.error) return setErr(r.error);
+    setClosingRoom(false); setCloseRoomError('');
     setErr(''); setMe({ code: r.code, memberId: r.memberId });
     localStorage.setItem('ipl_session', JSON.stringify({ code: r.code, name }));
   };
-  const leave = () => { localStorage.removeItem('ipl_session'); setMe(null); setRoom(null); };
+  const leave = () => {
+    localStorage.removeItem('ipl_session'); setMe(null); setRoom(null);
+    setClosingRoom(false); setCloseRoomError('');
+  };
+  const closeRoom = async () => {
+    if (!window.confirm('Close this room for everyone and permanently delete its room and sales data? Save results first if needed.')) return;
+    setClosingRoom(true); setCloseRoomError('');
+    try {
+      const result = await emit('room:close');
+      if (result?.error) { setCloseRoomError(result.error); setClosingRoom(false); }
+    } catch {
+      setCloseRoomError('Could not reach the server. Check your connection and try again.');
+      setClosingRoom(false);
+    }
+  };
 
   const myMember = room?.members.find(m => m.memberId === me?.memberId);
   const teamsMeta = useMemo(() => Object.fromEntries((meta?.teams || []).map(t => [t.id, t])), [meta]);
@@ -50,17 +73,19 @@ export default function App() {
   if (!meta) return <div className="wrap"><div className="card">{err || 'Loading…'}</div></div>;
   if (!me || !room) return <Home onEnter={enter} err={err} />;
 
-  const ctx = { room, me, myMember, teamsMeta, offset, leave };
+  const ctx = { room, me, myMember, teamsMeta, offset, leave, closeRoom, closingRoom };
   return (
     <div className="wrap">
-      <div className="top">
+      <div className="top no-print">
         <div className="brand">🏏 IPL <span>2027</span> Mock Auction</div>
         <div className="row">
           <span className="pill">Room <b>{room.code}</b></span>
           <span className="pill">You: <b>{myMember?.name}</b>{myMember?.teamId ? <> · <b>{myMember.teamId}</b></> : ' · spectator'}</span>
+          {myMember?.isHost && <button className="btn red sm" disabled={closingRoom} onClick={closeRoom}>{closingRoom ? 'Closing…' : 'Close room'}</button>}
           <button className="btn ghost sm" onClick={leave}>Leave</button>
         </div>
       </div>
+      {closeRoomError && <div className="err no-print">{closeRoomError}</div>}
       {room.status === 'lobby' && <Lobby {...ctx} />}
       {(room.status === 'live' || room.status === 'paused') && <Auction {...ctx} />}
       {room.status === 'done' && <Results {...ctx} />}
@@ -286,15 +311,65 @@ function Auction({ room, myMember, teamsMeta, offset }) {
 }
 
 function Results({ room, teamsMeta, myMember }) {
+  const [exportError, setExportError] = useState('');
   const rows = Object.values(room.teams).map(t => {
     const spent = t.bought.reduce((s, b) => s + b.price, 0);
     const top = [...t.bought].sort((a, b) => b.price - a.price)[0];
     return { ...t, spent, top };
   }).sort((a, b) => b.spent - a.spent);
+  const teamId = myMember?.teamId;
+  const myTeam = teamId && room.teams[teamId];
+  const myTeamMeta = teamId && teamsMeta[teamId];
+  const mySpent = myTeam?.bought.reduce((sum, player) => sum + player.price, 0) || 0;
+  const exportImage = async () => {
+    setExportError('');
+    try {
+      await downloadSquadPng(myTeam, myTeamMeta, myMember.name);
+    } catch (error) {
+      setExportError(error.message);
+    }
+  };
   return (
     <>
-      <div className="card"><h2>🏆 Auction complete</h2><p className="mut">{room.progress.done} lots run. Here is how every franchise finished.</p></div>
-      <div className="teams">
+      <div className="card no-print"><h2>🏆 Auction complete</h2><p className="mut">{room.progress.done} lots run. Here is how every franchise finished.</p></div>
+      {myTeam && myTeamMeta ? (
+        <section className="card squad-export" id="squad-export">
+          <div className="squad-heading">
+            <div>
+              <div className="mut">YOUR AUCTION SQUAD</div>
+              <h2>{myTeamMeta.name}</h2>
+              <p className="mut">Manager: {myMember.name} · IPL 2027 Mock Auction</p>
+            </div>
+            <div className="squad-actions no-print">
+              <button className="btn gold" onClick={() => window.print()}>Save as PDF</button>
+              <button className="btn" onClick={exportImage}>Save as PNG</button>
+            </div>
+          </div>
+          <div className="stats squad-stats">
+            <span>Players bought <b>{myTeam.bought.length}</b></span>
+            <span>Spent <b>{fmt(mySpent)}</b></span>
+            <span>Purse left <b>{fmt(myTeam.purse)}</b></span>
+            <span>Slots left <b>{myTeam.slots}</b></span>
+          </div>
+          <h3>Players bought</h3>
+          {myTeam.bought.length ? myTeam.bought.map(player => (
+            <div className="squad-player" key={player.id}>
+              <span><b>{player.name}</b><span className="mut"> · {player.role}{player.overseas ? ' · Overseas' : ''}</span></span>
+              <b>{fmt(player.price)}</b>
+            </div>
+          )) : <p className="mut">No players were bought by this team.</p>}
+          {myTeamMeta.retained?.length > 0 && (
+            <>
+              <h3 className="retained-heading">Retained players</h3>
+              <p className="mut">{myTeamMeta.retained.join(', ')}</p>
+            </>
+          )}
+          {exportError && <div className="err no-print">{exportError}</div>}
+        </section>
+      ) : <div className="card no-print"><p className="mut">You did not select a team, so there is no personal squad to export. All team results are below.</p></div>}
+      {room.cleanupPending && <div className="card no-print"><p className="mut">Deleting this room’s saved data… Results remain available until the room is closed.</p></div>}
+      {room.cleanupError && <div className="err no-print">Could not automatically delete this room’s saved data. The host can retry by closing the room.</div>}
+      <div className="teams no-print">
         {rows.map(t => (
           <TeamCard key={t.id} t={teamsMeta[t.id]} team={t} mine={t.id === myMember?.teamId}>
             <div className="stats"><span>Spent <b>{fmt(t.spent)}</b></span><span>Bought <b>{t.bought.length}</b></span><span>{t.owner ? '👤 Human' : '🤖 Bot'}</span></div>
@@ -305,4 +380,81 @@ function Results({ room, teamsMeta, myMember }) {
       </div>
     </>
   );
+}
+
+async function downloadSquadPng(team, teamMeta, ownerName) {
+  if (!team || !teamMeta) throw new Error('Select a team before exporting its squad.');
+  const retained = teamMeta.retained || [];
+  const players = [
+    ...retained.map(name => ({ name, detail: 'Retained player', price: '' })),
+    ...team.bought.map(player => ({
+      name: player.name,
+      detail: `${player.role}${player.overseas ? ' · Overseas' : ''}`,
+      price: fmt(player.price),
+    })),
+  ];
+  const canvas = document.createElement('canvas');
+  const width = 1200;
+  const rowHeight = 62;
+  canvas.width = width;
+  canvas.height = 390 + Math.max(players.length, 1) * rowHeight;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Could not create the squad image in this browser.');
+
+  context.fillStyle = '#080d18';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = '#111a2b';
+  context.fillRect(40, 40, width - 80, canvas.height - 80);
+  context.fillStyle = '#f4bf4f';
+  context.fillRect(40, 40, 10, canvas.height - 80);
+  context.textBaseline = 'top';
+  context.fillStyle = '#9aa9bd';
+  context.font = '700 20px Arial, sans-serif';
+  context.fillText('IPL 2027 MOCK AUCTION · YOUR SQUAD', 82, 78);
+  context.fillStyle = '#f2f5fb';
+  context.font = '700 42px Arial, sans-serif';
+  context.fillText(teamMeta.name, 82, 116);
+  context.fillStyle = '#9aa9bd';
+  context.font = '22px Arial, sans-serif';
+  context.fillText(`Manager: ${ownerName}`, 82, 174);
+  context.fillText(`Bought: ${team.bought.length}   ·   Spent: ${fmt(team.bought.reduce((sum, player) => sum + player.price, 0))}   ·   Purse left: ${fmt(team.purse)}`, 82, 212);
+  context.fillStyle = '#f4bf4f';
+  context.font = '700 24px Arial, sans-serif';
+  context.fillText('SQUAD PLAYERS', 82, 274);
+
+  if (!players.length) {
+    context.fillStyle = '#9aa9bd';
+    context.font = '22px Arial, sans-serif';
+    context.fillText('No retained or auction players.', 82, 330);
+  }
+  players.forEach((player, index) => {
+    const y = 326 + index * rowHeight;
+    context.strokeStyle = '#2a3a53';
+    context.beginPath();
+    context.moveTo(82, y + rowHeight - 8);
+    context.lineTo(width - 82, y + rowHeight - 8);
+    context.stroke();
+    context.fillStyle = '#f2f5fb';
+    context.font = '700 22px Arial, sans-serif';
+    context.fillText(player.name, 82, y);
+    context.fillStyle = '#9aa9bd';
+    context.font = '18px Arial, sans-serif';
+    context.fillText(player.detail, 82, y + 29);
+    if (player.price) {
+      context.fillStyle = '#63d69a';
+      context.font = '700 20px Arial, sans-serif';
+      context.textAlign = 'right';
+      context.fillText(player.price, width - 82, y + 8);
+      context.textAlign = 'left';
+    }
+  });
+
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+  if (!blob) throw new Error('The browser could not generate the squad image.');
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `ipl-2027-${teamMeta.id.toLowerCase()}-squad.png`;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

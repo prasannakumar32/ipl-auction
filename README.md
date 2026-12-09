@@ -68,6 +68,8 @@ The default `CLIENT_ORIGIN` is `*`. For production, you can set it to your app�
 
 The client uses the same service origin for API and Socket.IO in production. To host the client separately, set `VITE_SERVER_URL` at build time to the server URL and set the server’s `CLIENT_ORIGIN` to the client’s origin. Set `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` in Render only if you want Supabase persistence. Never add the service key to client-side environment variables.
 
+When an auction completes, its saved room and `sales` rows are deleted from Supabase; connected players can still view results until the host closes the room. The results page lets each player download their selected team's squad as a PNG or use the browser print dialog to save it as a PDF. The host can close the room at any time from the header; this ends the auction, removes the room from the server, and returns everyone to the home page. Export results before closing or refreshing.
+
 ## Optional: Supabase persistence
 
 1. Create a Supabase project and run [`supabase/schema.sql`](./supabase/schema.sql) in its SQL Editor.
