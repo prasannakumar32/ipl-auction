@@ -959,7 +959,7 @@ input:focus {
 
 .retained-groups {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 10px;
   margin: 8px 0 4px;
 }
@@ -1462,10 +1462,6 @@ tr.me td {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .retained-group:last-child {
-    grid-column: 1 / -1;
-  }
-
   .lot .name {
     font-size: clamp(24px, 8vw, 34px);
   }
@@ -1738,10 +1734,6 @@ tr.me td {
     grid-template-columns: 1fr;
   }
 
-  .retained-group:last-child {
-    grid-column: auto;
-  }
-
   .lot-player-details {
     width: 100%;
   }
@@ -1857,5 +1849,30 @@ tr.me td {
 
   #squad-export .mut {
     color: #444;
+  }
+
+  #squad-export .retained-groups {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  #squad-export .retained-group {
+    border-color: #bbb;
+    background: #fff;
+    break-inside: avoid;
+  }
+
+  #squad-export .retained-group h4,
+  #squad-export .retained-group li {
+    color: #222;
+  }
+
+  #squad-export .retained-group h4 span {
+    background: #eee;
+    color: #222;
+  }
+
+  #squad-export .retained-group li {
+    border-color: #ccc;
+    background: #f6f6f6;
   }
 }

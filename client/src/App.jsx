@@ -785,24 +785,64 @@ function Results({ room, teamsMeta, myMember }) {
 
 async function downloadSquadPng(team, teamMeta, ownerName) {
   if (!team || !teamMeta) throw new Error('Select a team before exporting its squad.');
-  const retained = (teamMeta.retainedGroups || []).flatMap(group =>
-    group.players.map(name => ({ name, role: group.role }))
-  );
-  const players = [
-    ...retained.map(player => ({ name: player.name, detail: `Retained · ${player.role}`, price: '' })),
-    ...team.bought.map(player => ({
-      name: player.name,
-      detail: `${player.role}${player.overseas ? ' · Overseas' : ''}`,
-      price: fmt(player.price),
-    })),
-  ];
+  const retainedGroups = (teamMeta.retainedGroups || []).filter(group => group.players.length > 0);
+  const bought = team.bought || [];
   const canvas = document.createElement('canvas');
   const width = 1200;
-  const rowHeight = 62;
   canvas.width = width;
-  canvas.height = 390 + Math.max(players.length, 1) * rowHeight;
-  const context = canvas.getContext('2d');
+  let context = canvas.getContext('2d');
   if (!context) throw new Error('Could not create the squad image in this browser.');
+
+  const padding = 82;
+  const contentWidth = width - padding * 2;
+  const groupGap = 14;
+  const groupWidth = (contentWidth - groupGap) / 2;
+  context.font = '600 17px Arial, sans-serif';
+  const groupLayouts = retainedGroups.map(group => {
+    const lines = [];
+    let line = [];
+    let lineWidth = 0;
+    for (const name of group.players) {
+      const chipWidth = context.measureText(name).width + 20;
+      const nextWidth = lineWidth + (line.length ? 8 : 0) + chipWidth;
+      if (line.length && nextWidth > groupWidth - 32) {
+        lines.push(line);
+        line = [];
+        lineWidth = 0;
+      }
+      lineWidth += (line.length ? 8 : 0) + chipWidth;
+      line.push(name);
+    }
+    if (line.length) lines.push(line);
+    return { group, lines, height: 52 + lines.length * 36 };
+  });
+
+  let cursorY = 326;
+  let retainedHeadingY = null;
+  if (groupLayouts.length) {
+    retainedHeadingY = cursorY;
+    cursorY += 38;
+    for (let index = 0; index < groupLayouts.length; index += 2) {
+      const row = groupLayouts.slice(index, index + 2);
+      const rowHeight = Math.max(...row.map(layout => layout.height));
+      row.forEach((layout, column) => {
+        layout.x = padding + column * (groupWidth + groupGap);
+        layout.y = cursorY;
+      });
+      cursorY += rowHeight + 12;
+    }
+  }
+  let boughtHeadingY = null;
+  let boughtRowsY = null;
+  if (bought.length) {
+    cursorY += groupLayouts.length ? 8 : 0;
+    boughtHeadingY = cursorY;
+    boughtRowsY = cursorY + 40;
+    cursorY = boughtRowsY + bought.length * 58;
+  }
+  const showEmptyMessage = !groupLayouts.length && !bought.length;
+  canvas.height = Math.max(390, cursorY + (showEmptyMessage ? 48 : 54));
+  context = canvas.getContext('2d');
 
   context.fillStyle = '#080d18';
   context.fillRect(0, 0, canvas.width, canvas.height);
@@ -825,31 +865,71 @@ async function downloadSquadPng(team, teamMeta, ownerName) {
   context.font = '700 24px Arial, sans-serif';
   context.fillText('SQUAD PLAYERS', 82, 274);
 
-  if (!players.length) {
+  if (showEmptyMessage) {
     context.fillStyle = '#9aa9bd';
     context.font = '22px Arial, sans-serif';
     context.fillText('No retained or auction players.', 82, 330);
   }
-  players.forEach((player, index) => {
-    const y = 326 + index * rowHeight;
+
+  if (retainedHeadingY !== null) {
+    context.fillStyle = '#f4bf4f';
+    context.font = '700 20px Arial, sans-serif';
+    context.fillText('RETAINED PLAYERS', padding, retainedHeadingY);
+  }
+  groupLayouts.forEach(({ group, lines, x, y, height }) => {
+    context.fillStyle = '#111a2b';
+    context.fillRect(x, y, groupWidth, height);
+    context.strokeStyle = '#2a3a53';
+    context.strokeRect(x, y, groupWidth, height);
+    context.fillStyle = '#f2f5fb';
+    context.font = '700 19px Arial, sans-serif';
+    context.fillText(group.role, x + 14, y + 14);
+    context.fillStyle = '#f4bf4f';
+    context.font = '700 17px Arial, sans-serif';
+    context.textAlign = 'right';
+    context.fillText(String(group.players.length), x + groupWidth - 14, y + 16);
+    context.textAlign = 'left';
+
+    context.font = '600 17px Arial, sans-serif';
+    lines.forEach((line, lineIndex) => {
+      let chipX = x + 14;
+      const chipY = y + 48 + lineIndex * 36;
+      line.forEach(name => {
+        const chipWidth = context.measureText(name).width + 20;
+        context.fillStyle = '#0b1321';
+        context.fillRect(chipX, chipY, chipWidth, 28);
+        context.strokeStyle = '#2a3a53';
+        context.strokeRect(chipX, chipY, chipWidth, 28);
+        context.fillStyle = '#9aa9bd';
+        context.fillText(name, chipX + 10, chipY + 5);
+        chipX += chipWidth + 8;
+      });
+    });
+  });
+
+  if (boughtHeadingY !== null) {
+    context.fillStyle = '#f4bf4f';
+    context.font = '700 20px Arial, sans-serif';
+    context.fillText('PLAYERS BOUGHT', padding, boughtHeadingY);
+  }
+  bought.forEach((player, index) => {
+    const y = boughtRowsY + index * 58;
     context.strokeStyle = '#2a3a53';
     context.beginPath();
-    context.moveTo(82, y + rowHeight - 8);
-    context.lineTo(width - 82, y + rowHeight - 8);
+    context.moveTo(padding, y + 50);
+    context.lineTo(width - padding, y + 50);
     context.stroke();
     context.fillStyle = '#f2f5fb';
     context.font = '700 22px Arial, sans-serif';
     context.fillText(player.name, 82, y);
     context.fillStyle = '#9aa9bd';
     context.font = '18px Arial, sans-serif';
-    context.fillText(player.detail, 82, y + 29);
-    if (player.price) {
-      context.fillStyle = '#63d69a';
-      context.font = '700 20px Arial, sans-serif';
-      context.textAlign = 'right';
-      context.fillText(player.price, width - 82, y + 8);
-      context.textAlign = 'left';
-    }
+    context.fillText(`${player.role}${player.overseas ? ' · Overseas' : ''}`, 82, y + 27);
+    context.fillStyle = '#63d69a';
+    context.font = '700 20px Arial, sans-serif';
+    context.textAlign = 'right';
+    context.fillText(fmt(player.price), width - padding, y + 8);
+    context.textAlign = 'left';
   });
 
   const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
