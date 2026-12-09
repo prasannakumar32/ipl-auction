@@ -5,12 +5,15 @@ A multiplayer IPL auction simulator built with React, Vite, Express, and Socket.
 ## Features
 
 - Live rooms with a shareable code and reconnect support.
+- Public rooms appear in the lobby browser while waiting; private rooms are hidden and require a room code.
 - Nine franchises with their configured purse, slots, and overseas-player limits.
 - Automated bidding for unclaimed teams.
 - Bid increments, squad/purse checks, and an automatic hammer when the timer expires.
 - One accelerated return round for unsold players.
 - Optional Supabase persistence for rooms and sale history.
 - Optional Google sign-in, in-room voice chat, and a Discord invite link.
+
+When creating a room, choose **Public** to let friends discover and join it from the home screen, or **Private** to share its code directly. Public rooms stop appearing in the browser once the host starts the auction.
 
 ## Run locally
 

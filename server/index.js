@@ -172,7 +172,6 @@ function publicRoomList() {
 function emitRoomDirectory() { io.emit('rooms:list', publicRoomList()); }
 const emitState = room => {
   io.to(room.code).emit('state', view(room));
-  emitRoomDirectory();
 };
 
 function trackWrite(room, request, label) {
@@ -223,7 +222,7 @@ const io = new Server(server, { cors: { origin: ORIGIN === '*' ? true : ORIGIN.s
 function member(room, clientId) { return room.members[clientId]; }
 
 io.on('connection', socket => {
-  socket.on('rooms:discover', cb => cb?.(publicRoomList()));
+  socket.on('rooms:discover', cb => { if (typeof cb === 'function') cb(publicRoomList()); });
 
   const enter = (room, clientId, name, isHost, cb) => {
     let m = member(room, clientId);
@@ -233,6 +232,7 @@ io.on('connection', socket => {
     cb?.({ code: room.code, memberId: m.memberId });
     if (room.status !== 'done') persist(room);
     emitState(room);
+    if (room.status === 'lobby') emitRoomDirectory();
   };
 
   socket.on('room:create', ({ name, clientId, visibility }, cb) => {
@@ -245,6 +245,7 @@ io.on('connection', socket => {
     const room = rooms.get(String(code || '').toUpperCase());
     if (!room) return cb?.({ error: 'Room not found' });
     if (room.closing) return cb?.({ error: 'Room is closing' });
+    if (room.visibility === 'public' && room.status !== 'lobby' && !member(room, clientId)) return cb?.({ error: 'This public room has already started' });
     if (!member(room, clientId) && !name?.trim()) return cb?.({ error: 'Enter your name' });
     if (!member(room, clientId) && room.status === 'done') return cb?.({ error: 'Auction already finished' });
     enter(room, clientId, name?.trim() || member(room, clientId)?.name, false, cb);
@@ -265,7 +266,7 @@ io.on('connection', socket => {
     }
     Object.values(room.teams).forEach(t => { if (t.owner === m.memberId) t.owner = null; });
     m.teamId = teamId || null; if (teamId) room.teams[teamId].owner = m.memberId;
-    persist(room); emitState(room); cb?.({});
+    persist(room); emitState(room); emitRoomDirectory(); cb?.({});
   });
 
   socket.on('auction:start', (_, cb) => {
@@ -273,7 +274,7 @@ io.on('connection', socket => {
     if (room.status !== 'lobby') return;
     if (!Object.values(room.teams).some(t => t.owner)) return cb?.({ error: 'Pick at least one team to play (others become bots)' });
     room.status = 'live'; room.log.push({ t: Date.now(), text: '🔨 Auction started! Unclaimed teams are played by bots.' });
-    nextLot(room); persist(room); cb?.({});
+    nextLot(room); persist(room); emitRoomDirectory(); cb?.({});
   });
 
   socket.on('auction:pause', (_, cb) => {

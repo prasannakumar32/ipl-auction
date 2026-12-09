@@ -141,6 +141,7 @@ function Home({ onEnter, err, authError, googleUser, authConfigured, onGoogleSig
   const [publicRooms, setPublicRooms] = useState([]);
   const [roomsLoading, setRoomsLoading] = useState(true);
   const [entering, setEntering] = useState(false);
+  const [connected, setConnected] = useState(socket.connected);
   const profileName = googleUser?.user_metadata?.full_name || googleUser?.user_metadata?.name || googleUser?.email?.split('@')[0] || '';
   useEffect(() => {
     if (profileName) setName(current => current || profileName.slice(0, 20));
@@ -153,16 +154,20 @@ function Home({ onEnter, err, authError, googleUser, authConfigured, onGoogleSig
       setRoomsLoading(false);
     };
     const refreshRooms = () => {
-      if (!socket.connected) return;
+      setConnected(true);
       socket.emit('rooms:discover', updateRooms);
     };
+    const disconnected = () => { setConnected(false); setRoomsLoading(false); };
     socket.on('rooms:list', updateRooms);
     socket.on('connect', refreshRooms);
+    socket.on('disconnect', disconnected);
+    setConnected(socket.connected);
     if (socket.connected) refreshRooms();
     return () => {
       active = false;
       socket.off('rooms:list', updateRooms);
       socket.off('connect', refreshRooms);
+      socket.off('disconnect', disconnected);
     };
   }, []);
   const go = async (kind, roomCode = code) => {
@@ -179,7 +184,7 @@ function Home({ onEnter, err, authError, googleUser, authConfigured, onGoogleSig
       setEntering(false);
     }
   };
-  const canEnter = !!name.trim() || !!googleUser;
+  const canEnter = (!!name.trim() || !!googleUser) && connected && !entering;
   return (
     <div className="wrap home">
       <header className="home-header">
@@ -228,14 +233,14 @@ function Home({ onEnter, err, authError, googleUser, authConfigured, onGoogleSig
               <span className="visibility-icon">◎</span><span><b>Public</b><small>Discoverable in lobby</small></span>
             </button>
           </div>
-          <button className="btn gold action-button" disabled={!canEnter || entering} onClick={() => go('create')}>{entering ? 'Opening room…' : `Create ${visibility} room`}</button>
+          <button className="btn gold action-button" disabled={!canEnter} onClick={() => go('create')}>{entering ? 'Opening room…' : !connected ? 'Connecting…' : `Create ${visibility} room`}</button>
         </section>
         <section className="card room-action-card join-card">
           <div className="action-heading"><span className="action-icon">↗</span><div><span className="eyebrow">GOT AN INVITE?</span><h2>Join a private room</h2></div></div>
           <p className="mut">Enter the 5-character code shared by the host.</p>
           <label className="sr-only" htmlFor="room-code">Room code</label>
           <input id="room-code" className="room-code-input" value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder="ROOM CODE" maxLength={5} autoCapitalize="characters" />
-          <button className="btn action-button" disabled={!canEnter || code.length < 5 || entering} onClick={() => go('join')}>Join with code</button>
+          <button className="btn action-button" disabled={!canEnter || code.length < 5} onClick={() => go('join')}>{!connected ? 'Connecting…' : 'Join with code'}</button>
         </section>
       </div>
       <section className="card public-directory">
@@ -253,10 +258,10 @@ function Home({ onEnter, err, authError, googleUser, authConfigured, onGoogleSig
               ? publicRooms.map(publicRoom => (
                 <article className="public-room" key={publicRoom.code}>
                   <div className="public-room-info"><span className="public-status"><i /> OPEN</span><h3>{publicRoom.hostName}'s room</h3><p>{publicRoom.memberCount} {publicRoom.memberCount === 1 ? 'player' : 'players'} · {publicRoom.availableTeams} franchises available</p></div>
-                  <button className="btn sm" disabled={!canEnter || entering} aria-label={`Join ${publicRoom.hostName}'s public room`} onClick={() => go('join', publicRoom.code)}>Join room</button>
+                  <button className="btn sm" disabled={!canEnter} aria-label={`Join ${publicRoom.hostName}'s public room`} onClick={() => go('join', publicRoom.code)}>Join room</button>
                 </article>
               ))
-              : <div className="directory-empty"><span className="empty-icon">⌂</span><div><b>No public rooms right now</b><span>Create one above or join with a private room code.</span></div></div>}
+              : <div className="directory-empty"><span className="empty-icon">⌂</span><div><b>{connected ? 'No public rooms right now' : 'Reconnecting to the auction server'}</b><span>{connected ? 'Create one above or join with a private room code.' : 'Room actions will be available when the connection returns.'}</span></div></div>}
         </div>
       </section>
       {authError && <div className="err">{authError}</div>}
