@@ -207,7 +207,6 @@ function Auction({ room, myMember, teamsMeta, offset }) {
             {isHost && (
               <div className="row">
                 {room.status === 'live' ? <button className="btn ghost sm" onClick={() => host('auction:pause')}>Pause</button> : <button className="btn gold sm" onClick={() => host('auction:resume')}>Resume</button>}
-                <button className="btn ghost sm" disabled={room.phase !== 'lot'} onClick={() => host('auction:skip')}>Force hammer</button>
               </div>
             )}
           </div>

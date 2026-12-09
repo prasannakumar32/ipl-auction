@@ -56,6 +56,18 @@ npm start
 
 Set `VITE_SERVER_URL` when deploying the client and `CLIENT_ORIGIN` when deploying the server so they point to each other.
 
+## Deploy the server to Render
+
+This repository includes a [`render.yaml`](./render.yaml) Blueprint for the Node server. In Render, create a **Blueprint** from this repository and deploy the `ipl-auction-server` web service. The Blueprint sets the server root to `server`, installs from its lockfile with `npm ci`, starts with `npm start`, and uses `/api/health` for health checks.
+
+The default `CLIENT_ORIGIN` is `*` so a separately hosted client can connect. For production, set it to your client’s exact origin in the Render environment settings (for example, `https://your-auction-client.example.com`). If you configure the service manually instead, use:
+
+- **Root Directory:** `server`
+- **Build Command:** `npm ci`
+- **Start Command:** `npm start`
+
+Set `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` in Render only if you want Supabase persistence. Never add the service key to client-side environment variables.
+
 ## Optional: Supabase persistence
 
 1. Create a Supabase project and run [`supabase/schema.sql`](./supabase/schema.sql) in its SQL Editor.

@@ -231,11 +231,6 @@ io.on('connection', socket => {
     else if (room.phase === 'break') room.breakUntil = Date.now() + 1500;
     emitState(room); cb?.({});
   });
-  socket.on('auction:skip', (_, cb) => { // host: force-close the current lot right now
-    const { room, m } = ctx(); if (!m?.isHost || room.status !== 'live' || room.phase !== 'lot') return;
-    closeLot(room); cb?.({});
-  });
-
   socket.on('bid', (_, cb) => {
     const { room, m } = ctx(); if (!m?.teamId) return cb?.({ error: 'Pick a team first' });
     cb?.({ error: placeBid(room, m.teamId) });
